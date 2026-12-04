@@ -2,7 +2,23 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
+import hashlib
+
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def static_url(path: str) -> str:
+    """/static/style.css?v=<Prüfsumme>: Nach einem Update lädt der Browser (auch die iPhone-Web-App)
+    die neue Datei, statt eine alte aus dem Zwischenspeicher zu nehmen."""
+    try:
+        v = hashlib.sha1((STATIC_DIR / path).read_bytes()).hexdigest()[:10]
+    except OSError:
+        return f"/static/{path}"
+    return f"/static/{path}?v={v}"
+
+
+templates.env.globals["static_url"] = static_url
 
 
 def euro(value) -> str:
