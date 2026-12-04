@@ -60,6 +60,26 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_items_receipt ON items(receipt_id);
     """,
+    # 2: Kategorien und gelernte Artikel
+    """
+    ALTER TABLE items ADD COLUMN product_key TEXT;           -- normalisierter Bon-Text, Schlüssel zum Lernen
+    ALTER TABLE items ADD COLUMN display_name TEXT;          -- lesbarer Name ("Bio Vollmilch 3,8%")
+    ALTER TABLE items ADD COLUMN category TEXT;              -- Kurzcode aus categories.SUBCATEGORIES
+    ALTER TABLE items ADD COLUMN category_source TEXT;       -- manuell / regel / ki / haendler / rabatt
+    CREATE INDEX idx_items_key ON items(product_key);
+    CREATE INDEX idx_items_category ON items(category);
+
+    -- Was du (oder die KI) einem Bon-Text zugeordnet hast. Gilt für alle Bons mit diesem Text.
+    CREATE TABLE products (
+        key           TEXT PRIMARY KEY,
+        category      TEXT,                 -- NULL = KI wusste es nicht
+        display_name  TEXT,
+        source        TEXT NOT NULL,        -- 'manuell' oder 'ki'
+        updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    """,
 ]
 
 

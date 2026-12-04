@@ -3,8 +3,7 @@
 Selbstgehostete Web-App, die Kassenbons und Rechnungen (Fotos und PDFs) einliest, jede einzelne Position
 per KI erfasst und daraus Auswertungen erstellt („REWE im November: 34 € Süßigkeiten, 120 € Lebensmittel …“).
 
-**Stand:** Minimalversion: Upload → Texterkennung → KI → Positionen anzeigen.
-Kategorien, Korrekturen und Dashboard folgen.
+**Stand:** Upload → Texterkennung → Positionen → **Kategorien** → **Auswertung** (Woche bis Jahr).
 
 ## So funktioniert es
 
@@ -22,6 +21,39 @@ Kategorien, Korrekturen und Dashboard folgen.
    oder Händler, bekommt der Bon den Status **„Prüfen“** mit Begründung.
 
 Status eines Bons: *In Warteschlange → Wird verarbeitet → Fertig / Prüfen / Fehler*
+
+## Kategorien und Auswertung
+
+Jede Position bekommt eine Kategorie (z. B. *Lebensmittel › Milch, Käse & Eier*, *Süßes & Snacks*, *Getränke ›
+Alkohol*, *Drogerie*, *Haushalt*, *Mobilität*). Pfand und Leergut werden getrennt geführt und zählen nicht als
+Ausgabe. Die Einordnung läuft in dieser Reihenfolge:
+
+1. **Von dir gelernt:** Hast du einen Bon-Text („KNOBLAUCHBAG.“) einmal zugeordnet, gilt das für alle alten
+   und künftigen Bons. Bei eBons steht jeder Artikel jedes Mal gleich da – nach ein paar Wochen ist fast alles bekannt.
+2. **Regeln** (`app/categories.py`): rund 1.000 Schlagwörter und Marken plus ein Wörterbuch typischer
+   Bon-Abkürzungen („VOLLM.“ → Vollmilch, „JG.SCHB.“ → jung Scheiben). Bei zusammengesetzten Wörtern entscheidet
+   das Ende („ERDBEERJOGHURT“ → Joghurt), Marken schlagen Gattungen („MILKA ALPENMILCH“ → Süßes).
+   Rabatte gehören zum genannten bzw. vorherigen Artikel.
+3. **Laden:** Was keine Regel trifft, ordnet der Laden ein (Tankstelle, Apotheke, dm, Restaurant …).
+4. **KI im Leerlauf:** Unbekannte Artikel schickt die App gesammelt an Ollama (`CATEGORY_BATCH` Stück pro
+   Anfrage), aber nur, wenn keine Bons warten. Die KI liefert Kategorie **und** einen lesbaren Namen.
+   Das Ergebnis ist ein *Vorschlag*.
+
+**Zuordnen** (Menüpunkt): offene Artikel, KI-Vorschläge und Laden-Vermutungen – einzeln korrigieren (inkl.
+lesbarem Namen) oder alle Vorschläge auf einmal übernehmen. In der Bon-Ansicht lässt sich die Kategorie jeder
+Position direkt ändern.
+
+**Auswertung** (Menüpunkt): Woche, Monat, Quartal, Halbjahr oder Jahr, mit Blättern.
+- Kennzahlen: Ausgaben, Vergleich zur Vorperiode (bei laufendem Zeitraum fair mit dem gleichen Abschnitt
+  der Vorperiode), Schnitt pro Woche, Einkäufe und Ø pro Bon.
+- Verlauf der letzten 12 Wochen/Monate (8 Quartale, 6 Halbjahre, 5 Jahre), gestapelt nach Kategorie.
+  Ein Tipp auf eine Säule springt in diesen Zeitraum.
+- **Wofür:** Kategorien → antippen → Unterkategorien → antippen → einzelne Artikel.
+- **Wo:** Händler, jeder Balken nach Kategorien aufgeteilt. Antippen filtert alles auf diesen Händler.
+- Top-Artikel, Pfand-Saldo und Hinweise auf noch nicht zugeordnete Beträge.
+
+Gezählt werden Bons mit Status „Fertig“ und „Prüfen“. Händlernamen werden vereinheitlicht
+(„REWE Markt GmbH“ = „REWE“).
 
 ## Installation auf wgserver
 
@@ -98,6 +130,8 @@ tar czf ~/receipt-backup-$(date +%F).tar.gz data/backup.sqlite3 data/uploads .en
 | `OCR_THREADS` | `3` | Kerne für die Texterkennung (Bon wird zwischen Textzeilen in Streifen geteilt) |
 | `RULE_PARSER` | `true` | Positionen zuerst per Regel lesen; `false` = immer die KI fragen |
 | `SUM_TOLERANCE` | `0.05` | Erlaubte Abweichung Positionen ↔ Summe in Euro |
+| `CATEGORY_LLM` | `true` | Unbekannte Artikel im Leerlauf von der KI einordnen lassen |
+| `CATEGORY_BATCH` | `12` | Artikel pro KI-Anfrage (~2 Minuten KI-Zeit auf dem J5005) |
 
 Nach Änderungen an der `.env`: `docker compose up -d` (ohne `--build` reicht).
 
@@ -143,6 +177,9 @@ app/
   ocr.py          pdftotext, Bildaufbereitung, Tesseract
   extraction.py   Prompt, Einlesen der KI-Antwort, Plausibilitätsprüfung
   lineparser.py   Positionen per Regel (ohne KI), Ladenname/Filiale/Zahlungsart
+  categories.py   Kategorien, Abkürzungs-Wörterbuch, Schlagwort-Regeln, Händler (reine Logik)
+  categorizer.py  Kategorien in der DB: lernen, neu einordnen, KI im Leerlauf
+  analytics.py    Zeiträume und Summen für die Auswertung
   llm/            Anbindung an das lokale Ollama (bewusst keine Cloud-KI)
   db.py           SQLite-Schema und Migrationen
 tests/            pytest, inkl. Beispiel-Bontexte von REWE und dm

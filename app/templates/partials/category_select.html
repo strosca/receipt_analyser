@@ -1,0 +1,9 @@
+{# Erwartet: current (Kurzcode oder None), category_groups #}
+<select name="code" aria-label="Kategorie">
+  <option value="" {% if not current %}selected{% endif %}>– nicht zugeordnet –</option>
+  {% for group_label, options in category_groups %}
+  <optgroup label="{{ group_label }}">
+    {% for code, lbl in options %}<option value="{{ code }}" {% if current == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>

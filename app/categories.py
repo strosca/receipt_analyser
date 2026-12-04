@@ -1,0 +1,614 @@
+"""Kategorien für Bon-Positionen: Taxonomie, Abkürzungen entziffern, Regeln.
+
+Dieses Modul ist reine Logik ohne Datenbank (gut testbar). Der Ablauf pro Position ist:
+
+  1. Gelernt:   Hast du einen Artikelnamen schon einmal zugeordnet, gilt das (siehe categorizer.py).
+  2. Regel:     Schlagwörter und Marken im Namen, nachdem Abkürzungen aufgelöst wurden.
+  3. Händler:   Nichts gefunden, aber der Laden ist eindeutig (Tankstelle, Apotheke, dm …).
+  4. KI:        Was dann noch übrig ist, sortiert die lokale KI im Leerlauf ein (Vorschlag zum Bestätigen).
+
+Deutsche Produktnamen sind Komposita: Bei ERDBEERJOGHURT bestimmt das Ende des Wortes (JOGHURT)
+die Art, der Anfang (ERDBEER) nur den Geschmack. Deshalb gewinnt innerhalb eines Wortes der Treffer,
+der am weitesten hinten endet. Über mehrere Wörter hinweg gewinnt das erste Wort ("KARTOFFELCHIPS
+PAPRIKA" → Chips). Geschmacksrichtungen und Obst/Gemüse sind schwache Treffer, Produktarten
+("PIZZA", "SAFT", "CHIPS") und Marken starke.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+
+# --------------------------------------------------------------------------- Taxonomie
+
+# Reihenfolge = Farbreihenfolge im Dashboard. Farbe gehört fest zur Kategorie, nie zur Rangfolge.
+MAIN_CATEGORIES: dict[str, str] = {
+    "lebensmittel": "Lebensmittel",
+    "suess": "Süßes & Snacks",
+    "getraenke": "Getränke",
+    "drogerie": "Drogerie & Gesundheit",
+    "haushalt": "Haushalt & Wohnen",
+    "freizeit": "Freizeit & Technik",
+    "mobilitaet": "Mobilität",
+    "dienstleistung": "Gastro & Dienstleistungen",
+    "sonstiges": "Sonstiges",
+}
+# Pfand ist kein Ausgabe-Posten (bekommt man zurück) und wird in der Auswertung gesondert gezeigt.
+PFAND_MAIN = "pfand"
+
+# Unterkategorie: Kurzcode -> (Hauptkategorie, Bezeichnung). Die Kurzcodes stehen in der DB
+# und werden auch der KI genannt (kurze Codes = weniger Token).
+SUBCATEGORIES: dict[str, tuple[str, str]] = {
+    "og": ("lebensmittel", "Obst & Gemüse"),
+    "bb": ("lebensmittel", "Brot & Backwaren"),
+    "mk": ("lebensmittel", "Milch, Käse & Eier"),
+    "fw": ("lebensmittel", "Fleisch, Wurst & Fisch"),
+    "vr": ("lebensmittel", "Vorrat (Nudeln, Konserven, Gewürze …)"),
+    "tk": ("lebensmittel", "Tiefkühl & Fertiggerichte"),
+    "sw": ("suess", "Süßigkeiten & Eis"),
+    "sn": ("suess", "Knabbereien & Nüsse"),
+    "ws": ("getraenke", "Wasser, Saft & Softdrinks"),
+    "kt": ("getraenke", "Kaffee & Tee"),
+    "al": ("getraenke", "Alkohol"),
+    "kp": ("drogerie", "Körperpflege & Kosmetik"),
+    "ge": ("drogerie", "Gesundheit & Apotheke"),
+    "ba": ("drogerie", "Baby"),
+    "re": ("haushalt", "Putz- & Waschmittel"),
+    "vb": ("haushalt", "Haushaltsbedarf (Papier, Folien, Batterien)"),
+    "wo": ("haushalt", "Wohnen, Baumarkt & Garten"),
+    "ti": ("haushalt", "Tierbedarf"),
+    "el": ("freizeit", "Elektronik"),
+    "kl": ("freizeit", "Kleidung & Schuhe"),
+    "me": ("freizeit", "Bücher, Zeitschriften & Spiele"),
+    "kr": ("mobilitaet", "Kraftstoff & Laden"),
+    "oe": ("mobilitaet", "ÖPNV, Parken & Auto"),
+    "ga": ("dienstleistung", "Restaurant, Café & Imbiss"),
+    "hw": ("dienstleistung", "Handwerk & Dienstleistungen"),
+    "ta": ("sonstiges", "Tabak"),
+    "so": ("sonstiges", "Sonstiges"),
+    "pf": (PFAND_MAIN, "Pfand & Leergut"),
+}
+
+
+def main_of(code: str | None) -> str:
+    if not code or code not in SUBCATEGORIES:
+        return "sonstiges"
+    return SUBCATEGORIES[code][0]
+
+
+def label_of(code: str | None) -> str:
+    if not code or code not in SUBCATEGORIES:
+        return "Nicht zugeordnet"
+    return SUBCATEGORIES[code][1]
+
+
+def main_label(main: str) -> str:
+    return MAIN_CATEGORIES.get(main) or ("Pfand" if main == PFAND_MAIN else main)
+
+
+# --------------------------------------------------------------------------- Normalisieren
+
+_UMLAUTS = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS", "ä": "AE", "ö": "OE", "ü": "UE"})
+_SIZE_TOKEN = re.compile(
+    r"^(\d+[.,]?\d*)(G|GR|KG|ML|L|LTR|CL|ER|STK|ST|%|X|M|CM|MM|W|V|MAH|BL|TAB|TABS|ROLLEN|RL)?$|^\d+X\d+[.,]?\d*\w*$"
+)
+
+
+def normalize(name: str) -> str:
+    """'Bio Vollm. 3,8% 1L' -> 'BIO VOLLM 3,8% 1L' (Großbuchstaben, Umlaute ausgeschrieben)."""
+    s = name.translate(_UMLAUTS).upper()
+    s = re.sub(r"[^A-Z0-9%,.]+", " ", s)
+    s = re.sub(r"(?<![0-9])[.,]|[.,](?![0-9])", " ", s)  # Satzzeichen, aber keine Dezimalkommas
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def product_key(name: str) -> str:
+    """Schlüssel, unter dem ein Artikel gelernt wird. Gleicher Bon-Text -> gleicher Schlüssel."""
+    return normalize(name)
+
+
+def _tokens(normalized: str) -> list[str]:
+    return [t for t in normalized.split() if not _SIZE_TOKEN.match(t)]
+
+
+# --------------------------------------------------------------------------- Abkürzungen
+
+# Typische Kürzel auf Kassenbons (REWE, EDEKA, Lidl, Aldi, Kaufland …), Schlüssel normalisiert.
+ABBREVIATIONS: dict[str, str] = {
+    # Milch & Molkerei
+    "VOLLM": "VOLLMILCH", "VOLLMI": "VOLLMILCH", "VOLLMIL": "VOLLMILCH", "FR": "FRISCHE", "FRI": "FRISCHE",
+    "HMILCH": "H-MILCH", "JOGH": "JOGHURT", "JOG": "JOGHURT", "JOGHT": "JOGHURT", "JOGHU": "JOGHURT",
+    "BUTTERM": "BUTTERMILCH", "SCHLAGS": "SCHLAGSAHNE", "SCHLAGSA": "SCHLAGSAHNE", "SCHL": "SCHLAG",
+    "SAHNEJ": "SAHNEJOGHURT", "MOZZ": "MOZZARELLA", "MOZZA": "MOZZARELLA", "MOZZAR": "MOZZARELLA",
+    "FRISCHK": "FRISCHKAESE", "FRKAESE": "FRISCHKAESE", "SCHMELZK": "SCHMELZKAESE", "PARMIG": "PARMIGIANO",
+    "EMMENT": "EMMENTALER", "EMMENTH": "EMMENTALER", "GOUDA": "GOUDA", "KAES": "KAESE", "KSE": "KAESE",
+    "QUA": "QUARK", "MAGERQ": "MAGERQUARK", "LF": "LAKTOSEFREI", "LAKTF": "LAKTOSEFREI",
+    "FETTA": "FETTARM", "FETTARMEM": "FETTARM", "SKYR": "SKYR",
+    # Backwaren
+    "BROET": "BROETCHEN", "BRTCH": "BROETCHEN", "BROETCH": "BROETCHEN", "BRÖ": "BROETCHEN",
+    "VK": "VOLLKORN", "VOLLK": "VOLLKORN", "ROGG": "ROGGEN", "WEIZ": "WEIZEN", "TOASTBR": "TOASTBROT",
+    "BAG": "BAGUETTE", "BAGU": "BAGUETTE", "BAGUET": "BAGUETTE", "CROISS": "CROISSANT", "BREZ": "BREZEL",
+    "LAUGENBR": "LAUGENBREZEL", "LAUGENST": "LAUGENSTANGE", "KNOBLAUCHBAG": "KNOBLAUCHBAGUETTE",
+    # Fleisch & Fisch
+    "HAEHN": "HAEHNCHEN", "HAEHNCH": "HAEHNCHEN", "HAEHNCHENBR": "HAEHNCHENBRUST", "HAEHNBR": "HAEHNCHENBRUST",
+    "HAEHNCHENBRU": "HAEHNCHENBRUST", "GEFL": "GEFLUEGEL", "GEFLUEG": "GEFLUEGEL", "PUTENBR": "PUTENBRUST",
+    "SCHW": "SCHWEIN", "SCHWEINEF": "SCHWEINEFILET", "RINDERH": "RINDERHACK", "HACKFL": "HACKFLEISCH",
+    "GEM": "GEMISCHT", "GEMHACK": "GEMISCHTES HACK", "LACHSF": "LACHSFILET", "SCHINKENW": "SCHINKENWURST",
+    "KOCHSCH": "KOCHSCHINKEN", "SALAMIS": "SALAMI", "WUERSTCH": "WUERSTCHEN", "WIENER": "WIENER WUERSTCHEN",
+    "BRATW": "BRATWURST", "RUEGENW": "RUEGENWALDER", "BRUSTFIL": "BRUSTFILET",
+    "HAEHNCHENBRUSTFIL": "HAEHNCHENBRUSTFILET", "PUTENBRUSTFIL": "PUTENBRUSTFILET", "LEBERW": "LEBERWURST", "AUFSCHN": "AUFSCHNITT", "GEKOCHT": "GEKOCHT",
+    # Obst & Gemüse
+    "KART": "KARTOFFELN", "KARTOFF": "KARTOFFELN", "SPEISEKART": "SPEISEKARTOFFELN", "ZWIEB": "ZWIEBELN",
+    "ZWIEBEL": "ZWIEBELN", "KNOBL": "KNOBLAUCH", "TOM": "TOMATEN", "TOMAT": "TOMATEN", "RISPENTOM": "RISPENTOMATEN",
+    "CHERRYTOM": "CHERRYTOMATEN", "CHERRYT": "CHERRYTOMATEN", "GURK": "GURKE", "SALATGURK": "SALATGURKE",
+    "PAPR": "PAPRIKA", "KAROT": "KAROTTEN", "MOEHR": "MOEHREN", "ERDB": "ERDBEER", "HEIDELB": "HEIDELBEEREN",
+    "HIMB": "HIMBEER", "BAN": "BANANEN", "AEPF": "AEPFEL", "TAFELAEPF": "TAFELAEPFEL", "ZITR": "ZITRONEN",
+    "CHAMP": "CHAMPIGNONS", "CHAMPIG": "CHAMPIGNONS", "ROMANA": "ROMANASALAT", "EISBERG": "EISBERGSALAT",
+    "AVOC": "AVOCADO", "MANDARIN": "MANDARINEN", "CLEMENT": "CLEMENTINEN", "TRAUB": "TRAUBEN",
+    "SUPPENGR": "SUPPENGRUEN", "FRUEHLINGSZW": "FRUEHLINGSZWIEBELN", "LAUCHZW": "LAUCHZWIEBELN",
+    # Vorrat & Fertiges
+    "SPAGH": "SPAGHETTI", "SPAGHET": "SPAGHETTI", "NUD": "NUDELN", "PENNE": "PENNE", "FUSILL": "FUSILLI",
+    "BASMATI": "BASMATIREIS", "PASS": "PASSIERTE", "PASSIERT": "PASSIERTE TOMATEN", "GEHACKTE": "GEHACKTE TOMATEN",
+    "KETCH": "KETCHUP", "MAYO": "MAYONNAISE", "MAYON": "MAYONNAISE", "SENF": "SENF", "OEL": "OEL",
+    "SONNENBL": "SONNENBLUMENOEL", "OLIVENOEL": "OLIVENOEL", "RAPSOEL": "RAPSOEL", "ESSIG": "ESSIG",
+    "GEW": "GEWUERZ", "GEWUERZM": "GEWUERZMISCHUNG", "MEHL": "MEHL", "ZUCK": "ZUCKER", "MARM": "MARMELADE",
+    "KONFIT": "KONFITUERE", "AUFSTR": "AUFSTRICH", "HAFERFL": "HAFERFLOCKEN", "CORNFL": "CORNFLAKES",
+    "KICHERERBS": "KICHERERBSEN", "KIDNEYB": "KIDNEYBOHNEN", "MAIS": "MAIS", "TK": "TIEFKUEHL",
+    "TIEFK": "TIEFKUEHL", "PIZZ": "PIZZA", "STEINOFENP": "STEINOFENPIZZA", "FERTIGG": "FERTIGGERICHT",
+    "BRUEHE": "BRUEHE", "GEMUESEBR": "GEMUESEBRUEHE",
+    # Süßes & Snacks
+    "SCHOK": "SCHOKOLADE", "SCHOKOL": "SCHOKOLADE", "SCHOKOLA": "SCHOKOLADE", "VOLLMSCHOK": "VOLLMILCHSCHOKOLADE",
+    "GUMMIB": "GUMMIBAERCHEN", "FRUCHTG": "FRUCHTGUMMI", "KEKS": "KEKSE", "BUTTERK": "BUTTERKEKSE",
+    "KARTOFFELCH": "KARTOFFELCHIPS", "ERDNUESSE": "ERDNUESSE", "ERDNUSSFL": "ERDNUSSFLIPS", "SALZST": "SALZSTANGEN",
+    # Getränke
+    "MINERALW": "MINERALWASSER", "MINW": "MINERALWASSER", "MIN": "MINERAL", "SPRUD": "SPRUDEL",
+    "APFELS": "APFELSAFT", "ORANGENS": "ORANGENSAFT", "O-SAFT": "ORANGENSAFT", "OSAFT": "ORANGENSAFT",
+    "APFELSCHORLE": "APFELSCHORLE", "SCHORL": "SCHORLE", "LIMO": "LIMONADE", "ENERGYDR": "ENERGYDRINK",
+    "KAFF": "KAFFEE", "KAFFEEB": "KAFFEEBOHNEN", "KAFFEEPAD": "KAFFEEPADS", "ESPR": "ESPRESSO",
+    "PILS": "PILS", "WEISSB": "WEISSBIER", "HEFEW": "HEFEWEIZEN", "WEINSCHORLE": "WEINSCHORLE",
+    "ROTW": "ROTWEIN", "WEISSW": "WEISSWEIN", "SEKT": "SEKT",
+    # Drogerie & Haushalt
+    "DUSCHG": "DUSCHGEL", "SHAMP": "SHAMPOO", "ZAHNP": "ZAHNPASTA", "ZAHNCR": "ZAHNCREME", "ZAHNB": "ZAHNBUERSTE",
+    "DEO": "DEO", "DEOROLL": "DEOROLLER", "RASIERG": "RASIERGEL", "TASCHENT": "TASCHENTUECHER",
+    "TOILETTENP": "TOILETTENPAPIER", "TOILPAP": "TOILETTENPAPIER", "KLOPAP": "TOILETTENPAPIER",
+    "KUECHENR": "KUECHENROLLE", "KUECHENT": "KUECHENTUECHER", "SPUELM": "SPUELMITTEL", "SPUELMASCH": "SPUELMASCHINE",
+    "SPUELMASCHTABS": "SPUELMASCHINENTABS", "WASCHM": "WASCHMITTEL", "WEICHSP": "WEICHSPUELER",
+    "MUELLB": "MUELLBEUTEL", "MUELLBEUT": "MUELLBEUTEL", "ALUF": "ALUFOLIE", "FRISCHHF": "FRISCHHALTEFOLIE",
+    "GEFRIERB": "GEFRIERBEUTEL", "BACKP": "BACKPAPIER", "BATT": "BATTERIEN", "ALLZWECKR": "ALLZWECKREINIGER",
+    "BADR": "BADREINIGER", "GLASR": "GLASREINIGER", "SCHWAMMT": "SCHWAMMTUECHER",
+    # Allgemein
+    "STK": "STUECK", "PCK": "PACKUNG", "PKG": "PACKUNG", "BTL": "BEUTEL", "FL": "FLASCHE", "DS": "DOSE",
+    "GL": "GLAS", "KL": "KLEIN", "GR": "GROSS", "NAT": "NATUR", "ORIG": "ORIGINAL", "KLASS": "KLASSISCH",
+    "GESCHN": "GESCHNITTEN", "SCHB": "SCHEIBEN", "SCHEIB": "SCHEIBEN", "SCHEIBE": "SCHEIBEN",
+    "JG": "JUNG", "MITTELA": "MITTELALT", "GER": "GERIEBEN", "GERIEB": "GERIEBEN", "STUECKE": "STUECKE",
+    "SORT": "SORTIERT", "VERSCH": "VERSCHIEDENE",
+}
+
+# Anzeige: Wörter, die nicht einfach groß/klein geschrieben werden sollen
+_DISPLAY_CASE = {
+    "BIO": "Bio", "H-MILCH": "H-Milch", "TK": "TK", "DM": "dm", "DMBIO": "dmBio", "JA": "ja!", "XXL": "XXL",
+    "UHT": "UHT", "ESL": "ESL", "MSC": "MSC", "ASC": "ASC", "COCA": "Coca", "COLA": "Cola", "IPA": "IPA",
+}
+_DISPLAY_LOWER = {"MIT", "OHNE", "UND", "IN", "AUS", "VON", "AUF", "ODER", "NATUR", "GESCHNITTEN", "GERIEBEN",
+                  "KLEIN", "GROSS", "JUNG", "MITTELALT", "FETTARM", "LAKTOSEFREI", "SORTIERT", "KLASSISCH",
+                  "GEMISCHT", "GEKOCHT", "VERSCHIEDENE", "FRISCHE", "ROT", "GELB", "GRUEN", "WEISS"}
+_UMLAUT_BACK = [("AE", "Ä"), ("OE", "Ö"), ("UE", "Ü")]
+# Wörter, in denen AE/OE/UE KEIN Umlaut ist
+_NO_UMLAUT = re.compile(r"(UETT|UET$|QUE|AUE|EUE|BLUE|TRUE|POET|OBOE|ISRAEL|MICHAEL|MANUEL|SAMUEL|DUELL|DUETT|"
+                        r"STEUE|TREUE|NEUE|FEUE|SOEHN|COE|BOE|ZOE|JOE|AERO|MAEL|AEL$|UEL$|UEN$)")
+
+
+def _pretty_word(word: str) -> str:
+    if word in _DISPLAY_CASE:
+        return _DISPLAY_CASE[word]
+    w = word
+    if not _NO_UMLAUT.search(w):
+        for a, b in _UMLAUT_BACK:
+            w = w.replace(a, b)
+    if word in _DISPLAY_LOWER:
+        return w.lower()
+    return w[:1] + w[1:].lower()
+
+
+def _pretty_size(token: str) -> str:
+    m = re.match(r"^(\d+(?:[.,]\d+)?)([A-Z%]+)$", token)
+    if m:
+        unit = m.group(2).lower()
+        unit = {"gr": "g", "ltr": "l", "stk": "Stk", "st": "Stk", "er": "er"}.get(unit, unit)
+        return f"{m.group(1)}{unit}" if unit in ("%", "er") else f"{m.group(1)} {unit}"
+    return token.lower()
+
+
+def expand_tokens(normalized: str) -> list[str]:
+    """Normalisierte Wörter mit aufgelösten Abkürzungen (Größenangaben bleiben drin)."""
+    out: list[str] = []
+    for t in normalized.split():
+        out.extend(ABBREVIATIONS.get(t, t).split())
+    return out
+
+
+@lru_cache(maxsize=20000)
+def display_name(raw_name: str) -> str:
+    """Lesbarer Name: 'BIO VOLLM. 3,8% 1L' -> 'Bio Vollmilch 3,8% 1 l'.
+
+    Namen, die schon in normaler Schreibweise auf dem Bon stehen (dm, Rossmann, Amazon), bleiben wie sie sind.
+    """
+    raw = raw_name.strip()
+    letters = [c for c in raw if c.isalpha()]
+    if letters and sum(c.islower() for c in letters) / len(letters) > 0.3:
+        return raw
+    words = []
+    for t in expand_tokens(normalize(raw)):
+        words.append(_pretty_size(t) if _SIZE_TOKEN.match(t) or re.match(r"^\d", t) else _pretty_word(t))
+    return " ".join(words) or raw
+
+
+# --------------------------------------------------------------------------- Regeln
+
+# Gewicht: 1 = schwach (Geschmack, Obst/Gemüse – oft nur Zusatz), 2 = normal,
+#          3 = Produktart (bestimmt, was es ist), 4 = Marke/eindeutig, 9 = Pfand.
+# Schreibweise: normalisiert (ohne Umlaute). Wörter mit weniger als 5 Buchstaben müssen am Wortanfang
+# stehen (sonst steckt "EI" in "REIS"); "=WORT" heißt: exakt dieses Wort.
+_RULE_TEXT: list[tuple[str, int, str]] = [
+    ("pf", 9, "PFAND LEERGUT EINWEG MEHRWEG =EW =MW FLASCHENPFAND KASTENPFAND"),
+    # ---- Obst & Gemüse (schwach: oft nur Geschmack)
+    ("og", 1, """APFEL AEPFEL BANANE BIRNE BIRNEN ORANGE ORANGEN MANDARINE CLEMENTINE ZITRONE LIMETTE GRAPEFRUIT
+        ERDBEER HIMBEER HEIDELBEER BLAUBEER BROMBEER JOHANNISBEER KIRSCH TRAUBE WEINTRAUBE PFIRSICH NEKTARINE
+        APRIKOSE PFLAUME ZWETSCHGE MANGO ANANAS MELONE KIWI AVOCADO GRANATAPFEL FEIGE PAPAYA MARACUJA KOKOS
+        TOMATE TOMATEN GURKE PAPRIKA ZWIEBEL KNOBLAUCH KARTOFFEL KAROTTE MOEHRE ZUCCHINI AUBERGINE BROKKOLI
+        BROCCOLI BLUMENKOHL KOHL KOHLRABI SPINAT SALAT RUCOLA FELDSALAT CHAMPIGNON PILZE LAUCH PORREE SELLERIE
+        RADIESCHEN RETTICH SPARGEL ROTE =BETE INGWER PETERSILIE SCHNITTLAUCH BASILIKUM KRAEUTER SUPPENGRUEN
+        FENCHEL PASTINAKE KUERBIS SUESSKARTOFFEL MAIS ERBSEN BOHNEN CHILI JALAPENO OLIVEN""" ),
+    ("og", 3, "WEINTRAUBE WEINTRAUBEN WASSERMELONE ROSENKOHL"),
+    ("og", 2, "OBST GEMUESE EISBERGSALAT ROMANASALAT SALATHERZEN BLATTSALAT SPEISEKARTOFFELN FRUEHKARTOFFELN"),
+    # ---- Brot & Backwaren
+    ("bb", 3, """BROT BROETCHEN BROTCHEN SEMMEL WECKEN SCHRIPPE BAGUETTE CIABATTA CROISSANT BREZEL BREZN LAUGEN
+        TOAST TOASTBROT KNAECKEBROT ZWIEBACK KUCHEN TORTE MUFFIN DONUT BERLINER PLUNDER CROISSANTS BAGEL
+        WRAPS TORTILLA FLADENBROT PITA BROETCHEN BACKWAREN BAECKER CHURROS STRUDEL TARTE BLAETTERTEIG PIZZATEIG
+        KNOBLAUCHBAGUETTE AUFBACK"""),
+    # ---- Milch, Käse, Eier
+    ("mk", 2, """MILCH VOLLMILCH H-MILCH BUTTER MARGARINE JOGHURT JOGURT QUARK SKYR KEFIR BUTTERMILCH SAHNE SCHMAND
+        CREME =FRAICHE SCHLAGSAHNE KAESE GOUDA EDAMER EMMENTALER MOZZARELLA FETA PARMESAN PARMIGIANO GRANA
+        CAMEMBERT BRIE HALLOUMI MASCARPONE RICOTTA BERGKAESE TILSITER LEERDAMMER BABYBEL PHILADELPHIA FRISCHKAESE
+        SCHMELZKAESE HUETTENKAESE =EIER =EI EIERN FREILANDEIER BODENHALTUNG PUDDING DESSERT MILCHREIS GRIESSBRAEI
+        SOJADRINK HAFERDRINK MANDELDRINK OATLY ALPRO LAKTOSEFREI MILBONA WEIHENSTEPHAN MUELLER =ZOTT EHRMANN
+        LANDLIEBE ARLA KERRYGOLD DANONE ACTIVIA BECHERGLAS"""),
+    # ---- Fleisch, Wurst, Fisch
+    ("fw", 2, """FLEISCH HACK HACKFLEISCH RIND RINDER RINDERHACK SCHWEIN SCHWEINE SCHNITZEL STEAK FILET GULASCH
+        KOTELETT BRATEN HAEHNCHEN HUEHNCHEN HUHN GEFLUEGEL PUTE PUTEN ENTE LAMM KALB WURST WUERSTCHEN BRATWURST
+        WIENER BOCKWURST SALAMI SCHINKEN KOCHSCHINKEN SPECK BACON LEBERWURST LEBERKAESE AUFSCHNITT MORTADELLA
+        CHORIZO MERGUEZ CEVAPCICI FRIKADELLE BULETTE NUGGETS DOENER GYROS FISCH LACHS THUNFISCH FORELLE KABELJAU
+        SEELACHS GARNELEN SHRIMPS MATJES HERING SARDINEN SURIMI FISCHSTAEBCHEN WIESENHOF RUEGENWALDER HERTA
+        GUTSHOF METT TOFU VEGGIE VEGAN SEITAN TEMPEH"""),
+    # ---- Vorrat
+    ("vr", 2, """NUDELN PASTA SPAGHETTI PENNE FUSILLI FARFALLE TAGLIATELLE LASAGNE MAKKARONI SPAETZLE GNOCCHI
+        TORTELLINI RAVIOLI REIS BASMATI JASMINREIS RISOTTO COUSCOUS BULGUR QUINOA LINSEN KICHERERBSEN
+        KIDNEYBOHNEN MEHL ZUCKER PUDERZUCKER HONIG MARMELADE KONFITUERE NUTELLA ERDNUSSBUTTER MUESLI MUSLI
+        CORNFLAKES HAFERFLOCKEN CEREALIEN KELLOGGS OEL OLIVENOEL RAPSOEL SONNENBLUMENOEL ESSIG BALSAMICO SALZ
+        PFEFFER GEWUERZ PAPRIKAPULVER ZIMT CURRY OREGANO HEFE BACKPULVER VANILLINZUCKER SPEISESTAERKE
+        PASSIERTE PASSATA TOMATENMARK PELATI KONSERVE DOSE KETCHUP SENF MAYONNAISE REMOULADE DRESSING
+        BRUEHE BOUILLON FOND MAGGI KNORR MIRACOLI BARILLA DE =CECCO ZWERGENWIESE ESSIGGURKEN GEWUERZGURKEN
+        SAUERKRAUT ROTKOHL APFELMUS KOKOSMILCH SOJASAUCE SOJASOSSE TABASCO MAIS THUNFISCHDOSE"""),
+    ("vr", 3, "AUFSTRICH SAUCE SOSSE PESTO =DIP BRATSOSSE"),
+    # ---- Tiefkühl & Fertig
+    ("tk", 3, """PIZZA STEINOFENPIZZA TIEFKUEHL =TK FERTIGGERICHT SUPPE EINTOPF RAVIOLIDOSE NUDELSALAT
+        KARTOFFELSALAT FLEISCHSALAT WURSTSALAT FERTIGSALAT POMMES PIZZABROETCHEN BAGUETTEBROETCHEN FROSTA IGLO
+        WAGNER =DR OETKER =ALBERTO BUITONI FRISCHETHEKE SANDWICH SUSHI BOWL LASAGNE MIKROWELLE KROKETTEN
+        ROESTI KARTOFFELPUFFER GEMUESEPFANNE"""),
+    # ---- Süßes
+    ("sw", 2, """SCHOKOLADE SCHOKO SCHOKORIEGEL PRALINE PRALINEN BONBON BONBONS GUMMI GUMMIBAERCHEN FRUCHTGUMMI
+        LAKRITZ KAUGUMMI KEKSE KEKS COOKIES WAFFEL WAFFELN RIEGEL MARZIPAN LEBKUCHEN SPEKULATIUS DOMINOSTEINE
+        STOLLEN EIS EISCREME EISKONFEKT CREPES DESSERTS NASCHEREI SUESSWAREN MOUSSE PUDDING"""),
+    ("sw", 4, """MILKA HARIBO RITTER =SPORT LINDT KINDER FERRERO RAFFAELLO DUPLO HANUTA SNICKERS MARS TWIX BOUNTY
+        KITKAT MAOAM TROLLI KATJES NIMM2 WERTHERS MENTOS TICTAC =TIC =TAC LEIBNIZ BAHLSEN PRINZEN OREO
+        MERCI TOFFIFEE MON =CHERI MUELLERMILCH LANGNESE MAGNUM CORNETTO BEN =JERRYS HAEAGEN SCHWARTAU
+        KNOPPERS YOGURETTE LION MILKYWAY M&M STORCK"""),
+    # ---- Knabbereien
+    ("sn", 3, """CHIPS KARTOFFELCHIPS TORTILLACHIPS NACHOS FLIPS ERDNUSSFLIPS SALZSTANGEN BREZELN CRACKER POPCORN
+        NUESSE ERDNUESSE CASHEW CASHEWKERNE MANDELN WALNUESSE PISTAZIEN STUDENTENFUTTER TRAILMIX KNABBER"""),
+    ("sn", 4, "PRINGLES LORENZ CHIO FUNNY =FRISCH CRUNCHIPS LAYS PEPSICO ULTJE SEEBERGER"),
+    # ---- Wasser, Saft, Softdrinks
+    ("ws", 3, """WASSER MINERALWASSER SPRUDEL SAFT NEKTAR SCHORLE APFELSCHORLE LIMONADE LIMO COLA FANTA SPRITE
+        PEPSI MEZZO EISTEE ICETEA ENERGYDRINK ENERGY SMOOTHIE TONIC GINGER =ALE BITTER LEMON
+        DIRECTSAFT DIREKTSAFT ORANGENSAFT APFELSAFT MULTIVITAMIN =SPEZI FRITZ CLUB =MATE MATE"""),
+    ("ws", 4, """COCA COCACOLA =RED =BULL REDBULL MONSTER GEROLSTEINER VOLVIC EVIAN ADELHOLZENER SELTERS
+        VILSA BAD =VILBEL HOHES =C GRANINI CAPRI VALENSINA RAUCH PUNICA LIPTON SCHWEPPES BIONADE CAPRISONNE
+        PAULANER =SPEZI"""),
+    # ---- Kaffee & Tee
+    ("kt", 3, """KAFFEE ESPRESSO CAPPUCCINO LATTE KAFFEEBOHNEN KAFFEEPADS TEE TEEBEUTEL KAKAO
+        INSTANTKAFFEE CREMA LUNGO KAFFEEKAPSELN KAFFEEFILTER"""),
+    ("kt", 4, "JACOBS TCHIBO DALLMAYR MELITTA LAVAZZA SENSEO NESPRESSO DOLCE =GUSTO TEEKANNE MESSMER ONNO KRONUNG"),
+    # ---- Alkohol
+    ("al", 3, """BIER PILS PILSENER HELLES WEIZEN WEISSBIER HEFEWEIZEN RADLER ALSTER BOCKBIER
+        WEIN ROTWEIN WEISSWEIN ROSE ROSEWEIN SEKT PROSECCO CHAMPAGNER SCHAUMWEIN WODKA VODKA GIN RUM WHISKY
+        WHISKEY LIKOER SCHNAPS APEROL CAMPARI LIMONCELLO AMARETTO TEQUILA COCKTAIL CIDRE GLUEHWEIN
+        WEINSCHORLE HUGO SPRIZZ"""),
+    ("al", 4, """BECKS KROMBACHER WARSTEINER BITBURGER VELTINS JEVER HEINEKEN CORONA AUGUSTINER TEGERNSEER
+        ERDINGER FRANZISKANER OETTINGER RADEBERGER HASSERODER ASTRA FLENSBURGER ROTHAUS GOESSER LUEBZER
+        JAEGERMEISTER BACARDI SMIRNOFF ABSOLUT HENKELL ROTKAEPPCHEN FREIXENET MUMM"""),
+    # ---- Körperpflege
+    ("kp", 3, """DUSCHGEL DUSCHE SHAMPOO SPUELUNG HAARKUR SEIFE FLUESSIGSEIFE HANDSEIFE ZAHNPASTA ZAHNCREME
+        ZAHNBUERSTE ZAHNSEIDE MUNDSPUELUNG DEO DEODORANT DEOROLLER DEOSPRAY RASIERER RASIERKLINGEN RASIERSCHAUM
+        RASIERGEL BODYLOTION LOTION GESICHTSCREME HANDCREME SONNENCREME SONNENSCHUTZ LIPPENPFLEGE
+        LABELLO MASCARA LIPPENSTIFT NAGELLACK WATTEPADS WATTESTAEBCHEN ABSCHMINK TAMPONS BINDEN
+        SLIPEINLAGEN HAARGEL HAARSPRAY HAARFARBE KOERPERPFLEGE PARFUM PFLEGE TASCHENTUECHER"""),
+    ("kp", 4, """NIVEA BALEA ALVERDE DOVE AXE REXONA GARNIER SCHAUMA SYOSS PANTENE ELSEVE LOREAL GILLETTE
+        WILKINSON COLGATE ELMEX ARONAL ODOL BLENDAX SENSODYNE DONTODENT ORAL-B ORALB CD =ISANA SEBAMED
+        EUCERIN BEBE TEMPO =SOFTIS ALWAYS =OB TEREZIA CATRICE ESSENCE MAYBELLINE NYX"""),
+    # ---- Gesundheit
+    ("ge", 3, """PFLASTER VERBAND TABLETTEN KAPSELN IBUPROFEN PARACETAMOL ASPIRIN NASENSPRAY HUSTENSAFT
+        HUSTENBONBON HALSTABLETTEN VITAMIN VITAMINE MAGNESIUM ZINK NAHRUNGSERGAENZUNG KONDOME SCHWANGERSCHAFTSTEST
+        DESINFEKTION FIEBERTHERMOMETER MEDIKAMENT ARZNEI REZEPT ZUZAHLUNG TROPFEN SALBE AUGENTROPFEN BRILLE
+        KONTAKTLINSEN LINSENREINIGER"""),
+    ("ge", 4, "HANSAPLAST DOPPELHERZ MIVOLIS DAS =GESUNDE =PLUS ORTHOMOL VOLTAREN WICK GRIPPOSTAD"),
+    # ---- Baby
+    ("ba", 3, "WINDELN FEUCHTTUECHER BABYNAHRUNG BABYBREI MILUPA PAMPERS BABYLOVE HIPP ALETE BEBIVITA APTAMIL"),
+    # ---- Putz & Waschmittel
+    ("re", 3, """SPUELMITTEL SPUELMASCHINENTABS SPUELTABS GESCHIRRSPUEL KLARSPUELER REGENERIERSALZ WASCHMITTEL
+        COLORWASCHMITTEL VOLLWASCHMITTEL WASCHPULVER WASCHGEL WEICHSPUELER FLECKENTFERNER ENTKALKER REINIGER
+        ALLZWECKREINIGER BADREINIGER GLASREINIGER WC-REINIGER WCREINIGER KLOREINIGER ABFLUSSREINIGER
+        SCHEUERMILCH ESSIGREINIGER PUTZMITTEL SCHWAMM SCHWAEMME SPUELSCHWAMM PUTZTUCH MIKROFASER LAPPEN
+        WC-STEIN WCSTEIN DUFTSPUELER ENTFETTER"""),
+    ("re", 4, """DENKMIT FROSCH PRIL FAIRY SOMAT FINISH CALGON PERSIL ARIEL LENOR VANISH SAGROTAN DOMESTOS
+        CILLIT =BANG MEISTER =PROPER DANKLORIX GLORIX WC-ENTE WCENTE BREF AJAX VIAKAL SIDOLIN TANDIL"""),
+    # ---- Haushaltsbedarf
+    ("vb", 3, """TOILETTENPAPIER KLOPAPIER KUECHENROLLE KUECHENTUECHER SERVIETTEN MUELLBEUTEL MUELLSACK
+        ALUFOLIE FRISCHHALTEFOLIE BACKPAPIER GEFRIERBEUTEL ZIPPBEUTEL BATTERIEN BATTERIE GLUEHBIRNE LEUCHTMITTEL
+        LED-LAMPE KERZEN TEELICHTER STREICHHOELZER FEUERZEUG KABELBINDER KLEBEBAND TESAFILM TRAGETASCHE
+        TRAGETUETE TASCHE TUETE PAPIERTUETE MEHRWEGTASCHE EINKAUFSTASCHE GRILLKOHLE ANZUENDER STAUBSAUGERBEUTEL
+        SCHREIBWAREN KUGELSCHREIBER COLLEGEBLOCK DRUCKERPAPIER BRIEFUMSCHLAG GESCHENKPAPIER"""),
+    ("vb", 4, "TOPPITS SWIRL DURACELL VARTA TESA ZEWA =HAKLE CHARMIN"),
+    # ---- Wohnen, Baumarkt, Garten
+    ("wo", 3, """BLUMEN STRAUSS PFLANZE PFLANZEN BLUMENERDE ERDE DUENGER BLUMENTOPF ORCHIDEE TULPEN ROSEN
+        WERKZEUG SCHRAUBEN DUEBEL BOHRER FARBE WANDFARBE PINSEL SILIKON KLEBER LEIM SCHLAUCH GARTEN
+        MOEBEL REGAL LAMPE TEPPICH VORHANG GARDINE KISSEN DECKE BETTWAESCHE HANDTUCH GESCHIRR TELLER TASSE
+        BESTECK TOPF PFANNE AUFBEWAHRUNG DEKO DEKORATION BILDERRAHMEN"""),
+    # ---- Tierbedarf
+    ("ti", 3, """KATZENFUTTER HUNDEFUTTER TIERFUTTER KATZENSTREU STREU NASSFUTTER TROCKENFUTTER LECKERLI
+        KAUSTANGE VOGELFUTTER FISCHFUTTER WHISKAS FELIX SHEBA GOURMET PEDIGREE CESAR KITEKAT FRISKIES
+        PURINA ROYAL =CANIN PERFECT =FIT"""),
+    # ---- Elektronik
+    ("el", 3, """KABEL LADEKABEL USB LADEGERAET NETZTEIL KOPFHOERER EARBUDS LAUTSPRECHER HDMI ADAPTER
+        SPEICHERKARTE USB-STICK FESTPLATTE SSD MAUS TASTATUR MONITOR SMARTPHONE HANDY HUELLE SCHUTZFOLIE
+        POWERBANK TABLET LAPTOP NOTEBOOK DRUCKER TONER PATRONE ROUTER SMART HOME STECKDOSE STECKDOSENLEISTE
+        VERLAENGERUNG"""),
+    # ---- Kleidung
+    ("kl", 3, """SOCKEN STRUEMPFE STRUMPFHOSE UNTERHOSE BOXERSHORTS SHIRT T-SHIRT TSHIRT HEMD BLUSE PULLOVER
+        PULLI HOODIE JACKE HOSE UNTERWAESCHE JEANS KLEID ROCK SCHUHE SNEAKER STIEFEL MUETZE SCHAL HANDSCHUHE GUERTEL"""),
+    # ---- Medien & Spiele
+    ("me", 3, """ZEITSCHRIFT ZEITUNG MAGAZIN BUCH TASCHENBUCH ROMAN COMIC SPIEL SPIELE SPIELZEUG PUZZLE
+        LEGO PLAYMOBIL GUTSCHEIN GUTHABEN GESCHENKKARTE PSC PAYSAFE STEAM PLAYSTATION XBOX NINTENDO
+        SPIEGEL STERN FOCUS =BILD KICKER TV-ZEITSCHRIFT FERNSEHZEITSCHRIFT LOTTO EUROJACKPOT RUBBELLOS"""),
+    # ---- Kraftstoff
+    ("kr", 3, """=SUPER =E10 =E5 SUPERPLUS DIESEL BENZIN KRAFTSTOFF ULTIMATE =V-POWER VPOWER LADESTROM
+        ADBLUE AD-BLUE AUTOGAS LPG ZAPFSAEULE"""),
+    # ---- ÖPNV, Parken, Auto
+    ("oe", 3, """FAHRKARTE FAHRSCHEIN TICKET EINZELFAHRT TAGESKARTE DEUTSCHLANDTICKET BAHNCARD PARKEN
+        PARKSCHEIN PARKGEBUEHR PARKHAUS WAESCHE AUTOWAESCHE WASCHANLAGE WASCHSTRASSE SCHEIBENREINIGER
+        FROSTSCHUTZ MOTOROEL SCHEIBENWISCHER MAUT VIGNETTE"""),
+    # ---- Gastro
+    ("ga", 3, """MENUE MENU GETRAENK TRINKGELD BEDIENUNG GEDECK =TISCH VORSPEISE HAUPTSPEISE NACHSPEISE
+        BURGER CHEESEBURGER PORTION KAEPSELE LATTE =MACCHIATO FLAT =WHITE"""),
+    # ---- Handwerk & Dienstleistungen
+    ("hw", 3, """ARBEITSZEIT ARBEITSLOHN MONTAGE ANFAHRT ANFAHRTSPAUSCHALE MATERIAL STUNDENLOHN SERVICE
+        DIENSTLEISTUNG REPARATUR WARTUNG INSPEKTION REINIGUNG ENTSORGUNG LIEFERUNG VERSAND VERSANDKOSTEN
+        PORTO BRIEFMARKE GEBUEHR HAARSCHNITT FRISEUR WASCHEN =SCHNEIDEN FOEHNEN"""),
+    # ---- Tabak
+    ("ta", 3, """ZIGARETTEN ZIGARETTE TABAK DREHTABAK FILTERTIPS BLAETTCHEN LONGPAPERS MARLBORO CAMEL =LUCKY
+        =STRIKE GAULOISES WINSTON =L&M JOHN =PLAYER PALL =MALL VAPE LIQUID ESSENZ HEETS IQOS TEREA"""),
+]
+
+# Wenn eine Position mit diesen Wörtern beginnt und negativ ist, gehört sie zur Position davor.
+DISCOUNT = re.compile(
+    r"^(RABATT|PREISVORTEIL|SOFORTRABATT|AKTIONSRABATT|COUPON|GUTSCHEIN|NACHLASS|ERMAESSIGUNG|REDUZIERT|"
+    r"PAYBACK|BONUS|PREISNACHLASS|MENGENRABATT|STAFFELRABATT|MITARBEITERRABATT|DISCOUNT|PREISAENDERUNG|"
+    r"STORNO|ANGEBOT|AKTION|LIDL PLUS|KAUFLAND CARD|10%|20%|25%|30%|50%)|(RABATT|COUPON|NACHLASS|VORTEIL)",
+)
+
+
+PFAND_WORD = re.compile(r"\b(PFAND|LEERGUT)\b")
+
+
+@dataclass(frozen=True)
+class _Rule:
+    keyword: str  # normalisiert, ggf. mehrere Wörter
+    code: str
+    weight: int
+    exact: bool
+
+
+def _build_rules() -> list[_Rule]:
+    rules: list[_Rule] = []
+    for code, weight, text in _RULE_TEXT:
+        assert code in SUBCATEGORIES, code
+        # "=COCA" sind Einzelwörter, mehrere "=A =B" hintereinander zusammen sind KEINE Phrase.
+        for kw in text.split():
+            exact = kw.startswith("=")
+            rules.append(_Rule(normalize(kw.lstrip("=")), code, weight, exact))
+    return rules
+
+
+RULES = _build_rules()
+# Mehrwortmarken, die als Phrase gesucht werden
+_PHRASES: list[_Rule] = [
+    _Rule(normalize(p), c, 4, False)
+    for p, c in [
+        ("RITTER SPORT", "sw"), ("KINDER RIEGEL", "sw"), ("BEN JERRY", "sw"), ("MON CHERI", "sw"),
+        ("COCA COLA", "ws"), ("RED BULL", "ws"), ("HOHES C", "ws"), ("BAD VILBEL", "ws"), ("CLUB MATE", "ws"),
+        ("DOLCE GUSTO", "kt"), ("CREME FRAICHE", "mk"), ("DR OETKER", "tk"), ("DE CECCO", "vr"),
+        ("MEISTER PROPER", "re"), ("CILLIT BANG", "re"), ("ROYAL CANIN", "ti"), ("PERFECT FIT", "ti"),
+        ("LUCKY STRIKE", "ta"), ("PALL MALL", "ta"), ("JOHN PLAYER", "ta"), ("FUNNY FRISCH", "sn"),
+        ("ROTE BETE", "og"), ("DAS GESUNDE PLUS", "ge"), ("LATTE MACCHIATO", "kt"), ("FLAT WHITE", "kt"),
+        ("MAKE UP", "kp"), ("V POWER", "kr"), ("GINGER ALE", "ws"), ("BITTER LEMON", "ws"),
+        ("EISTEE", "ws"), ("ICE TEA", "ws"), ("TIC TAC", "sw"),
+    ]
+]
+
+
+@dataclass(frozen=True)
+class Match:
+    code: str
+    keyword: str
+    weight: int
+
+
+def _token_match(tok: str) -> Match | None:
+    """Bester Treffer in EINEM Wort: der am weitesten hinten endet (Kompositum-Kopf), dann der längste."""
+    best: tuple | None = None
+    found: Match | None = None
+    for r in RULES:
+        kw = r.keyword
+        if r.exact or len(kw) < 4:
+            if tok != kw:
+                continue
+            end = len(tok)
+        elif len(kw) == 4:
+            # kurze Wörter nur am Anfang oder Ende ("SAFT" in KIRSCHSAFT, nicht "EIER" in BREIERN)
+            if tok.startswith(kw):
+                end = 4
+            elif tok.endswith(kw):
+                end = len(tok)
+            else:
+                continue
+        else:
+            pos = tok.rfind(kw)
+            if pos < 0:
+                continue
+            end = pos + len(kw)
+        score = (end, len(kw), r.weight)
+        if best is None or score > best:
+            best, found = score, Match(r.code, kw, r.weight)
+    return found
+
+
+@lru_cache(maxsize=20000)
+def match_rules(name: str) -> Match | None:
+    """Beste Regel für einen Artikelnamen (oder None).
+
+    Pro Wort zählt der Kopf des Kompositums; über die Wörter hinweg das stärkste Gewicht, dann das erste Wort.
+    """
+    tokens = [t for t in expand_tokens(normalize(name)) if not _SIZE_TOKEN.match(t)]
+    if not tokens:
+        return None
+    candidates: list[tuple[tuple, Match]] = []
+    joined = " ".join(tokens)
+    for r in _PHRASES:
+        m = re.search(rf"(^| ){re.escape(r.keyword)}( |$)", joined)
+        if m:
+            idx = len(joined[: m.start()].split())
+            candidates.append(((r.weight, -idx, len(r.keyword)), Match(r.code, r.keyword, r.weight)))
+    for idx, tok in enumerate(tokens):
+        m = _token_match(tok)
+        if m:
+            candidates.append(((m.weight, -idx, len(m.keyword)), m))
+    if not candidates:
+        # Abgeschnittene Wörter ("SCHLAGSA", "SPUELMASCHINENT"): Wortanfang eines Schlagworts
+        for idx, tok in enumerate(tokens):
+            if len(tok) < 5:
+                continue
+            for r in RULES:
+                if not r.exact and len(r.keyword) > len(tok) and r.keyword.startswith(tok):
+                    candidates.append(((r.weight - 1, -idx, -len(r.keyword)), Match(r.code, r.keyword, r.weight - 1)))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda c: c[0])[1]
+
+
+# --------------------------------------------------------------------------- Händler
+
+# Händler -> Kategorie für Positionen, die keine Regel trifft. "Laden-Typ" statt Produkt.
+MERCHANT_DEFAULTS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\b(aral|shell|esso|jet|total(energies)?|avia|agip|eni|star tankstelle|orlen|hem|tankstelle|"
+                r"raiffeisen tank|westfalen|ionity|ewe go|enbw)\b", re.I), "kr"),
+    (re.compile(r"apothek", re.I), "ge"),
+    (re.compile(r"\b(dm|rossmann|müller|mueller drogerie|budni|drogerie)\b", re.I), "kp"),
+    (re.compile(r"\b(obi|hornbach|bauhaus|toom|hagebau|globus baumarkt|ikea|dehner|jysk|poco|depot|"
+                r"kik|tedi|action|nanu nana|blumen)\b", re.I), "wo"),
+    (re.compile(r"\b(fressnapf|zoo ?&? ?co|futterhaus)\b", re.I), "ti"),
+    (re.compile(r"\b(media ?markt|saturn|cyberport|notebooksbilliger|conrad|apple)\b", re.I), "el"),
+    (re.compile(r"\b(h&m|c&a|zara|primark|deichmann|zalando|about you|snipes|tk ?maxx|decathlon)\b", re.I), "kl"),
+    (re.compile(r"\b(thalia|hugendubel|mayersche|buchhandlung|game ?stop)\b", re.I), "me"),
+    (re.compile(r"\b(bäckerei|baeckerei|backhaus|backwerk|kamps|ditsch|le crobag|steinecke|bäcker)\b", re.I), "bb"),
+    (re.compile(r"\b(restaurant|ristorante|pizzeria|trattoria|café|cafe|bistro|imbiss|döner|doener|burger king|"
+                r"mcdonald|kfc|subway|starbucks|vapiano|l'osteria|kantine|mensa|bar|kneipe|gaststätte|"
+                r"lieferando|wolt|uber eats)\b", re.I), "ga"),
+    (re.compile(r"\b(deutsche bahn|db vertrieb|bvg|mvg|hvv|rmv|vrr|kvb|flixbus|apcoa|contipark|parkhaus)\b", re.I), "oe"),
+    (re.compile(r"\b(deutsche post|dhl|hermes|friseur|frisör|reinigung|schneiderei|schuhmacher)\b", re.I), "hw"),
+]
+
+
+def merchant_default(merchant: str | None) -> str | None:
+    if not merchant:
+        return None
+    for pat, code in MERCHANT_DEFAULTS:
+        if pat.search(merchant):
+            return code
+    return None
+
+
+# Vereinheitlichte Händlernamen für die Auswertung ("REWE Markt GmbH", "Rewe City" -> "REWE")
+MERCHANT_GROUPS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\brewe\b", re.I), "REWE"),
+    (re.compile(r"\bedeka\b|\bmarktkauf\b|\be ?center\b", re.I), "EDEKA"),
+    (re.compile(r"\blidl\b", re.I), "Lidl"),
+    (re.compile(r"\baldi\s*süd|\baldi\s*sued", re.I), "Aldi Süd"),
+    (re.compile(r"\baldi\b", re.I), "Aldi"),
+    (re.compile(r"\bkaufland\b", re.I), "Kaufland"),
+    (re.compile(r"\bnetto\b(?!\s*(betrag|summe))", re.I), "Netto"),
+    (re.compile(r"\bpenny\b", re.I), "Penny"),
+    (re.compile(r"\bnorma\b", re.I), "Norma"),
+    (re.compile(r"\bglobus\b", re.I), "Globus"),
+    (re.compile(r"\breal\b", re.I), "real"),
+    (re.compile(r"\btegut\b", re.I), "tegut"),
+    (re.compile(r"\bdm[- ]?drogerie|^dm\b", re.I), "dm"),
+    (re.compile(r"\brossmann\b", re.I), "Rossmann"),
+    (re.compile(r"\bmüller\b|\bmueller\b", re.I), "Müller"),
+    (re.compile(r"\bamazon\b", re.I), "Amazon"),
+    (re.compile(r"\bikea\b", re.I), "IKEA"),
+    (re.compile(r"\baral\b", re.I), "Aral"),
+    (re.compile(r"\bshell\b", re.I), "Shell"),
+    (re.compile(r"\besso\b", re.I), "Esso"),
+]
+
+
+def merchant_group(merchant: str | None) -> str:
+    if not merchant or not merchant.strip():
+        return "Unbekannt"
+    for pat, name in MERCHANT_GROUPS:
+        if pat.search(merchant):
+            return name
+    return re.sub(r"\s+(GmbH|AG|KG|OHG|UG|e\.?K\.?|SE)(\s*&\s*Co\.?\s*(KG|OHG))?\.?$", "", merchant.strip(), flags=re.I)
+
+
+# --------------------------------------------------------------------------- Ergebnis
+
+@dataclass
+class Categorized:
+    code: str | None
+    source: str | None  # 'regel', 'haendler', 'rabatt' oder None (unbekannt)
+    display: str
+
+
+def categorize_name(name: str, price: float, merchant: str | None, previous_code: str | None) -> Categorized:
+    """Kategorie aus Regeln (ohne gelernte Zuordnungen und ohne KI)."""
+    disp = display_name(name)
+    norm = " ".join(expand_tokens(normalize(name)))
+    shop = merchant_default(merchant)
+    if price < 0 and DISCOUNT.search(norm):
+        # "RABATT HARIBO" -> Haribo-Kategorie; nur "RABATT" -> Position davor
+        rest = DISCOUNT.sub(" ", norm).strip()
+        m = match_rules(rest) if rest else None
+        if m and m.code != "pf":
+            return Categorized(m.code, "rabatt", disp)
+        if previous_code and previous_code != "pf":
+            return Categorized(previous_code, "rabatt", disp)
+    if shop == "ga" and not PFAND_WORD.search(norm):
+        return Categorized("ga", "haendler", disp)  # im Restaurant ist auch die Pizza "Gastro"
+    m = match_rules(name)
+    if m:
+        return Categorized(m.code, "regel", disp)
+    if price < 0 and previous_code and previous_code != "pf":
+        return Categorized(previous_code, "rabatt", disp)  # unbenannter Abzug, z. B. "-0,20"
+    if shop:
+        return Categorized(shop, "haendler", disp)
+    return Categorized(None, None, disp)

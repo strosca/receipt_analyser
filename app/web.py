@@ -1,8 +1,14 @@
 """Seiten und Aktionen der Web-Oberfläche (alle nur nach Anmeldung)."""
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from datetime import date
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
+from . import analytics, categorizer
+from . import categories as C
 from .auth import require_login
+from .config import get_settings
 from .db import STATUS_LABELS, get_db
 from .storage import UploadError, receipt_file_path, save_upload
 from .templating import templates
@@ -119,6 +125,7 @@ async def receipt_detail(request: Request, receipt_id: int):
             "labels": STATUS_LABELS,
             "review_notes": (r["review_notes"] or "").splitlines(),
             "busy": r["status"] in ("warteschlange", "verarbeitung"),
+            **_category_ctx(),
         },
     )
 
@@ -148,3 +155,154 @@ async def delete_receipt(receipt_id: int):
         db.execute("DELETE FROM receipts WHERE id = ?", (receipt_id,))
     receipt_file_path(row["file_path"]).unlink(missing_ok=True)
     return RedirectResponse("/bons", status_code=303)
+
+
+# --------------------------------------------------------------------------- Auswertung
+
+def _parse_day(value: str | None) -> date:
+    try:
+        return date.fromisoformat(value) if value else date.today()
+    except ValueError:
+        return date.today()
+
+
+@router.get("/auswertung", response_class=HTMLResponse)
+async def dashboard(request: Request, z: str = "monat", d: str | None = None, k: str | None = None,
+                    h: str | None = None):
+    z = z if z in analytics.PERIODS else "monat"
+    k = k if k and (k in C.SUBCATEGORIES or k in C.MAIN_CATEGORIES or k == "offen") else None
+    h = (h or "").strip() or None
+    anchor = _parse_day(d)
+    current = {"z": z, "d": analytics.period_of(z, anchor).start.isoformat(), "k": k, "h": h}
+
+    def link(**changes) -> str:
+        params = {**current, **changes}
+        return "/auswertung?" + urlencode({key: v for key, v in params.items() if v})
+
+    with get_db() as db:
+        data = analytics.build_dashboard(db, z, anchor, k, h, link=link)
+    period = data["period"]
+    if k in C.SUBCATEGORIES:
+        k_label, k_parent = C.label_of(k), C.main_of(k)
+        k_parent_label = analytics.main_title(k_parent)
+    elif k:
+        k_label, k_parent = analytics.main_title(k), None
+    else:
+        k_label = k_parent = None
+    if not k or k not in C.SUBCATEGORIES:
+        k_parent_label = None
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        {
+            "active": "auswertung", **data, "z": z, "k": k, "h": h, "k_label": k_label, "k_parent": k_parent,
+            "k_parent_label": k_parent_label,
+            "periods": analytics.PERIODS, "link": link,
+            "prev_link": link(d=period.shift(-1).start.isoformat()),
+            "next_link": link(d=period.shift(1).start.isoformat()),
+            "today_link": link(d=None),
+            "show_today": not data["is_current"],
+        },
+    )
+
+
+# --------------------------------------------------------------------------- Artikel zuordnen
+
+CATEGORY_VIEWS = {
+    "offen": ("Offen", "i.category IS NULL"),
+    "ki": ("KI-Vorschläge", "i.category_source = 'ki'"),
+    "laden": ("Nach Laden geraten", "i.category_source = 'haendler'"),
+    "alle": ("Alle Artikel", "1 = 1"),
+}
+
+
+def _category_rows(view: str, q: str | None, limit: int = 200):
+    where = [CATEGORY_VIEWS[view][1], "i.product_key IS NOT NULL"]
+    params: list = []
+    if q:
+        where.append("(i.product_key LIKE ? OR i.display_name LIKE ? OR i.name LIKE ?)")
+        params += [f"%{C.normalize(q)}%", f"%{q}%", f"%{q}%"]
+    with get_db() as db:
+        rows = db.execute(
+            f"""SELECT i.product_key AS key, MAX(i.name) AS name, MAX(i.display_name) AS display_name,
+                       MAX(i.category) AS category, MAX(i.category_source) AS source, COUNT(*) AS n,
+                       ROUND(SUM(i.price), 2) AS amount, GROUP_CONCAT(DISTINCT r.merchant) AS merchants,
+                       MAX(i.receipt_id) AS receipt_id
+                  FROM items i JOIN receipts r ON r.id = i.receipt_id
+                 WHERE {' AND '.join(where)}
+                 GROUP BY i.product_key ORDER BY n DESC, amount DESC LIMIT ?""",
+            (*params, limit),
+        ).fetchall()
+        counts = {
+            v: db.execute(
+                f"SELECT COUNT(DISTINCT i.product_key) FROM items i WHERE {cond} AND i.product_key IS NOT NULL"
+            ).fetchone()[0]
+            for v, (_, cond) in CATEGORY_VIEWS.items()
+        }
+    return rows, counts
+
+
+def _category_ctx() -> dict:
+    groups = []
+    for main, main_lbl in [*C.MAIN_CATEGORIES.items(), (C.PFAND_MAIN, "Pfand")]:
+        groups.append((main_lbl, [(code, lbl) for code, (m, lbl) in C.SUBCATEGORIES.items() if m == main]))
+    return {"category_groups": groups, "source_labels": categorizer.SOURCE_LABELS, "label_of": C.label_of,
+            "main_of": C.main_of}
+
+
+@router.get("/kategorien", response_class=HTMLResponse)
+async def categories_page(request: Request, ansicht: str = "offen", q: str | None = None):
+    ansicht = ansicht if ansicht in CATEGORY_VIEWS else "offen"
+    rows, counts = _category_rows(ansicht, (q or "").strip() or None)
+    return templates.TemplateResponse(
+        request,
+        "categories.html",
+        {
+            "active": "kategorien", "rows": rows, "counts": counts, "views": CATEGORY_VIEWS, "view": ansicht,
+            "q": q or "", "pending_llm": categorizer.count_pending_for_llm(),
+            "llm_enabled": get_settings().category_llm, **_category_ctx(),
+        },
+    )
+
+
+@router.post("/kategorien/zuordnen", response_class=HTMLResponse)
+async def assign_category(request: Request, key: str = Form(...), code: str = Form(""), name: str = Form("")):
+    code = code or None
+    if code is not None and code not in C.SUBCATEGORIES:
+        raise HTTPException(400, "Unbekannte Kategorie")
+    with get_db() as db:
+        categorizer.set_category(db, key, code, name)
+    if request.headers.get("HX-Request"):
+        rows, _ = _category_rows("alle", None, limit=100000)
+        row = next((r for r in rows if r["key"] == key), None)
+        return templates.TemplateResponse(request, "partials/category_row.html",
+                                          {"row": row, "saved": True, **_category_ctx()})
+    return RedirectResponse("/kategorien", status_code=303)
+
+
+@router.post("/kategorien/bestaetigen")
+async def confirm_category_suggestions(quelle: str = Form(...)):
+    source = {"ki": "ki", "laden": "haendler"}.get(quelle)
+    if not source:
+        raise HTTPException(400)
+    with get_db() as db:
+        categorizer.confirm_suggestions(db, source)
+    return RedirectResponse(f"/kategorien?ansicht={quelle}", status_code=303)
+
+
+@router.post("/positionen/{item_id}/kategorie", response_class=HTMLResponse)
+async def item_category(request: Request, item_id: int, code: str = Form("")):
+    code = code or None
+    if code is not None and code not in C.SUBCATEGORIES:
+        raise HTTPException(400, "Unbekannte Kategorie")
+    with get_db() as db:
+        row = db.execute("SELECT product_key, name FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise HTTPException(404)
+        key = row["product_key"] or C.product_key(row["name"])
+        db.execute("UPDATE items SET product_key = ? WHERE id = ? AND product_key IS NULL", (key, item_id))
+        categorizer.set_category(db, key, code)
+        receipt_id = db.execute("SELECT receipt_id FROM items WHERE id = ?", (item_id,)).fetchone()[0]
+    if request.headers.get("HX-Request"):
+        return HTMLResponse("", headers={"HX-Refresh": "true"})
+    return RedirectResponse(f"/bons/{receipt_id}", status_code=303)

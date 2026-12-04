@@ -12,6 +12,7 @@ from .db import STATUS_ERROR, STATUS_PROCESSING, STATUS_QUEUED, get_db
 log = logging.getLogger(__name__)
 
 ProcessFn = Callable[[int], Awaitable[None]]
+IdleFn = Callable[[], Awaitable[bool]]
 
 
 def claim_next() -> int | None:
@@ -47,8 +48,9 @@ def set_progress(receipt_id: int, detail: str) -> None:
 
 
 class Worker:
-    def __init__(self, process: ProcessFn, idle_poll_seconds: float = 30):
+    def __init__(self, process: ProcessFn, idle_poll_seconds: float = 30, idle_task: IdleFn | None = None):
         self._process = process
+        self._idle_task = idle_task  # z. B. Artikel von der KI einordnen lassen, wenn keine Bons warten
         self._wakeup = asyncio.Event()
         self._idle = idle_poll_seconds
         self._task: asyncio.Task | None = None
@@ -104,6 +106,13 @@ class Worker:
             except Exception:  # noqa: BLE001 – Worker darf nie sterben
                 log.exception("Unerwarteter Fehler im Worker")
                 had_work = False
+            if not had_work and self._idle_task is not None:
+                try:
+                    had_work = await self._idle_task()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    log.exception("Fehler in der Leerlauf-Aufgabe")
             if not had_work:
                 try:
                     await asyncio.wait_for(self._wakeup.wait(), timeout=self._idle)

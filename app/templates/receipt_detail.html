@@ -55,16 +55,27 @@
       <h2>Positionen ({{ items | length }})</h2>
       {% if items %}
       <table>
-        <thead><tr><th>Artikel</th><th class="num">Preis</th></tr></thead>
+        <thead><tr><th>Artikel</th><th>Kategorie</th><th class="num">Preis</th></tr></thead>
         <tbody>
           {% for i in items %}
-          <tr><td>{{ i.name }}</td><td class="num {% if i.price < 0 %}neg{% endif %}">{{ i.price | euro }}</td></tr>
+          <tr>
+            <td>{{ i.display_name or i.name }}{% if i.display_name and i.display_name != i.name %}<div class="muted small"><code>{{ i.name }}</code></div>{% endif %}</td>
+            <td class="itemcat">
+              <form method="post" action="/positionen/{{ i.id }}/kategorie" hx-post="/positionen/{{ i.id }}/kategorie" hx-trigger="change">
+                <i class="sw c-{{ main_of(i.category) if i.category else 'offen' }}"></i>
+                {% with current = i.category %}{% include "partials/category_select.html" %}{% endwith %}
+                <noscript><button type="submit">OK</button></noscript>
+              </form>
+              {% if i.category_source and i.category_source != "regel" %}<span class="srcbadge {{ i.category_source }}">{{ source_labels.get(i.category_source, i.category_source) }}</span>{% endif %}
+            </td>
+            <td class="num {% if i.price < 0 %}neg{% endif %}">{{ i.price | euro }}</td>
+          </tr>
           {% endfor %}
         </tbody>
         <tfoot>
-          <tr><th>Summe der Positionen</th><th class="num">{{ items_sum | euro }}</th></tr>
+          <tr><th colspan="2">Summe der Positionen</th><th class="num">{{ items_sum | euro }}</th></tr>
           {% if r.total is not none and (items_sum - r.total) | abs > 0.005 %}
-          <tr><th>Abweichung zur Gesamtsumme</th><th class="num neg">{{ (items_sum - r.total) | euro }}</th></tr>
+          <tr><th colspan="2">Abweichung zur Gesamtsumme</th><th class="num neg">{{ (items_sum - r.total) | euro }}</th></tr>
           {% endif %}
         </tfoot>
       </table>

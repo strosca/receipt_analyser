@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from . import categorizer
 from .auth import NotAuthenticated, check_credentials
 from .config import get_settings
 from .db import init_db
@@ -29,7 +30,8 @@ async def lifespan(app: FastAPI):
     if not settings.app_password:
         log.error("APP_PASSWORD ist nicht gesetzt – Anmeldung ist nicht möglich. Bitte in .env eintragen.")
     init_db()
-    worker = Worker(process_receipt)
+    categorizer.startup()
+    worker = Worker(process_receipt, idle_task=categorizer.llm_idle_batch)
     app.state.worker = worker
     if app.state.start_worker:
         worker.start()

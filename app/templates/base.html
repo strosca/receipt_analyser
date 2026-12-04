@@ -18,6 +18,8 @@
   <nav class="topnav">
     <a href="/" class="{% if active == 'upload' %}active{% endif %}">Hochladen</a>
     <a href="/bons" class="{% if active == 'bons' %}active{% endif %}">Bons</a>
+    <a href="/auswertung" class="{% if active == 'auswertung' %}active{% endif %}">Auswertung</a>
+    <a href="/kategorien" class="{% if active == 'kategorien' %}active{% endif %}">Zuordnen</a>
     <form method="post" action="/logout" class="logout"><button type="submit" title="Abmelden">⎋</button></form>
   </nav>
   {% endif %}

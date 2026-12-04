@@ -1,0 +1,21 @@
+{% if row %}
+<li class="catrow{% if saved %} saved{% endif %}">
+  <form hx-post="/kategorien/zuordnen" hx-target="closest li" hx-swap="outerHTML" method="post" action="/kategorien/zuordnen">
+    <input type="hidden" name="key" value="{{ row.key }}">
+    <div class="catrow-head">
+      <div>
+        <input name="name" class="nameinput" value="{{ row.display_name or row.name }}" aria-label="Lesbarer Name">
+        <div class="muted small">
+          Bon: <code>{{ row.name }}</code> · {{ row.n }}× · {{ row.amount | euro }}
+          {% if row.merchants %} · {{ row.merchants | replace(",", ", ") | truncate(40) }}{% endif %}
+        </div>
+      </div>
+      {% if row.source %}<span class="srcbadge {{ row.source }}">{{ source_labels.get(row.source, row.source) }}</span>{% endif %}
+    </div>
+    <div class="catrow-edit">
+      {% with current = row.category %}{% include "partials/category_select.html" %}{% endwith %}
+      <button type="submit" class="primary">{% if saved %}✓ Gespeichert{% else %}Speichern{% endif %}</button>
+    </div>
+  </form>
+</li>
+{% endif %}

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     rule_parser: bool = True  # Positionen erst per Regel versuchen, KI nur wenn die Summe nicht passt
     own_names: str = ""  # eigene Namen/Adressen, durch ";" getrennt – werden nie als Händler übernommen
     sum_tolerance: float = 0.05
+    category_llm: bool = True  # unbekannte Artikel im Leerlauf von der KI einordnen lassen
+    category_batch: int = 12  # Artikel pro KI-Anfrage (~10 s KI-Zeit pro Artikel auf dem J5005)
 
     @property
     def own_names_list(self) -> list[str]:

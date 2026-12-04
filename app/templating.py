@@ -24,5 +24,13 @@ def datum(value) -> str:
         return str(value)
 
 
+def euro_short(value) -> str:
+    """Für Achsen und Beschriftungen: 1234.5 -> '1.235 €', 12.4 -> '12 €'"""
+    if value is None:
+        return "–"
+    return f"{float(value):,.0f}".replace(",", ".") + " €"
+
+
 templates.env.filters["euro"] = euro
+templates.env.filters["euro_short"] = euro_short
 templates.env.filters["datum"] = datum

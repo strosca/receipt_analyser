@@ -2,6 +2,7 @@
 import asyncio
 import logging
 
+from .categorizer import categorize_receipt
 from .config import get_settings
 from .db import STATUS_DONE, STATUS_REVIEW, get_db
 from .extraction import (
@@ -95,6 +96,7 @@ def save_result(receipt_id: int, result: ReceiptResult, llm_raw: str | None) -> 
             "INSERT INTO items (receipt_id, position, name, price) VALUES (?, ?, ?, ?)",
             [(receipt_id, i, name, price) for i, (name, price) in enumerate(result.items, 1)],
         )
+        categorize_receipt(db, receipt_id)
 
 
 async def process_receipt(receipt_id: int, llm: LLMClient | None = None) -> None:
