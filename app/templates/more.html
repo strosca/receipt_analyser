@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Mehr{% endblock %}
+{% block toasts %}{% if info %}<div class="toast toast-ok">{{ info }}</div>{% endif %}{% endblock %}
+{% block content %}
+<div class="page narrow">
+  <div class="page-head"><h1>Mehr</h1></div>
+
+  <section class="card-section">
+    <h2>Angemeldete Geräte</h2>
+    <p class="muted small">Jedes Gerät bleibt angemeldet, solange es mindestens einmal im Jahr benutzt wird. Ein Gerät hier abmelden = dort muss neu das Passwort eingegeben werden.</p>
+    <ul class="device-list">
+      {% for d in devices %}
+      <li>
+        <span class="row-icon"><svg><use href="#i-device"/></svg></span>
+        <div>
+          <strong>{{ d.name or 'Gerät' }}{% if d.id == me %} <span class="pill-ok">dieses Gerät</span>{% endif %}</strong>
+          <small class="muted">angemeldet {{ d.created_at | datum }} · zuletzt {{ d.last_seen | datum }}{% if d.last_ip %} · {{ d.last_ip }}{% endif %}</small>
+        </div>
+        <form method="post" action="/geraete/{{ d.id }}/abmelden" {% if d.id == me %}onsubmit="return confirm('Dieses Gerät abmelden?')"{% endif %}>
+          <button class="btn btn-ghost btn-sm" type="submit">Abmelden</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card-section">
+    <h2>Daten</h2>
+    <div class="stats">
+      <div><b>{{ stats.receipts }}</b><span>Bons</span></div>
+      <div><b>{{ stats.positions }}</b><span>Positionen</span></div>
+      <div><b>{{ stats.learned }}</b><span>von dir gelernt</span></div>
+      <div><b>{{ stats.auto }}</b><span>automatisch erkannt</span></div>
+    </div>
+    <form method="post" action="/mehr/neu-einlesen" class="row-between">
+      <p class="muted small">Alle PDFs neu einlesen und einordnen, z. B. nach einem Update. Deine Zuordnungen bleiben erhalten.</p>
+      <button class="btn btn-ghost btn-sm" type="submit"><svg><use href="#i-refresh"/></svg>Neu einlesen</button>
+    </form>
+  </section>
+
+  <section class="card-section">
+    <h2>So wird eingeordnet</h2>
+    <ol class="howto">
+      <li><b>Von dir:</b> Einmal zugeordnete Bon-Texte gelten für immer – eBons schreiben jeden Artikel jedes Mal gleich.</li>
+      <li><b>Automatisch:</b> rund 1.200 Schlagwörter und Marken plus 300 Bon-Kürzel („BROETCH“ → Brötchen). Der Steuersatz hilft: 7 % ist Essen, 19 % Getränke und Non-Food.</li>
+      <li><b>Vorschlag:</b> Unbekannte Kürzel, die einem schon zugeordneten ähneln („LAMIAGRANDESALAM“ ~ „LAMIAGRANDEMARGH“).</li>
+    </ol>
+  </section>
+
+  <form method="post" action="/logout">
+    <button class="btn btn-ghost btn-block" type="submit"><svg><use href="#i-logout"/></svg>Auf diesem Gerät abmelden</button>
+  </form>
+</div>
+{% endblock %}

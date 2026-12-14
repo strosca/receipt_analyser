@@ -1,171 +1,163 @@
 {% extends "base.html" %}
-{% block title %}Auswertung{% endblock %}
-{% macro delta_badge(value, invert=True) -%}
+{% block title %}Übersicht{% endblock %}
+{% macro delta_badge(value) -%}
   {%- if value is not none -%}
-  {#- Bei Ausgaben ist "mehr" schlecht: Pfeil + Vorzeichen tragen die Aussage, die Farbe nur unterstützend -#}
   <span class="delta {% if value > 0.5 %}up{% elif value < -0.5 %}down{% else %}flat{% endif %}">
-    {%- if value > 0.5 %}▲ +{{ "%.0f" | format(value) }}{% elif value < -0.5 %}▼ {{ "%.0f" | format(value) | replace("-", "−") }}{% else %}± 0{% endif %} %</span>
+    {%- if value > 0.5 %}+{{ "%.0f" | format(value) }} %{% elif value < -0.5 %}−{{ "%.0f" | format(-value) }} %{% else %}± 0 %{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 {% block content %}
-<div class="dash-head">
-  <nav class="periodtabs" aria-label="Zeitraum">
-    {% for key, lbl in periods.items() %}
-    <a href="{{ link(z=key) }}" class="{% if z == key %}active{% endif %}">{{ lbl }}</a>
-    {% endfor %}
-  </nav>
-  <div class="periodnav">
-    <a href="{{ prev_link }}" class="navbtn" aria-label="Vorheriger Zeitraum">‹</a>
-    <h1>{{ period.label }}</h1>
-    <a href="{{ next_link }}" class="navbtn" aria-label="Nächster Zeitraum">›</a>
-    {% if show_today %}<a href="{{ today_link }}" class="small todaylink">Heute</a>{% endif %}
+<div class="page">
+{% if empty %}
+  <div class="welcome">
+    <h1>Willkommen</h1>
+    <p class="muted">Lade deine eBons als PDF hoch. Die App liest jede Position, ordnet sie ein und zeigt dir, wofür das Geld weggeht.</p>
+    <button type="button" class="btn btn-primary btn-lg" data-upload><svg><use href="#i-plus"/></svg>Ersten Bon hinzufügen</button>
   </div>
-  {% if k or h %}
-  <div class="filters">
-    {% if k %}
-      {% if k_parent %}<a class="chip" href="{{ link(k=k_parent) }}">← {{ k_parent_label }}</a>{% endif %}
-      <a class="chip active" href="{{ link(k=None) }}" title="Filter entfernen">
-        <i class="sw c-{{ k_parent or k }}"></i>{{ k_label }} ✕</a>
+{% else %}
+  <div class="dash-head">
+    <nav class="seg seg-sm" aria-label="Zeitraum">
+      {% for key, lbl in periods.items() %}<a href="{{ link(z=key) }}" class="{{ 'on' if z == key }}">{{ lbl }}</a>{% endfor %}
+    </nav>
+    <div class="periodnav">
+      <a href="{{ prev_link }}" class="iconbtn" aria-label="Vorheriger Zeitraum"><svg class="flip"><use href="#i-chevron"/></svg></a>
+      <h1>{{ period.label }}</h1>
+      <a href="{{ next_link }}" class="iconbtn" aria-label="Nächster Zeitraum"><svg><use href="#i-chevron"/></svg></a>
+      {% if show_today %}<a href="{{ today_link }}" class="btn btn-ghost btn-sm">Heute</a>{% endif %}
+    </div>
+    {% if k or h %}
+    <div class="filters">
+      {% if k_parent %}<a class="chip-btn" href="{{ link(k=k_parent) }}"><svg class="flip"><use href="#i-chevron"/></svg>{{ k_parent_label }}</a>{% endif %}
+      {% if k %}<a class="chip-btn on" href="{{ link(k=None) }}"><i class="dot c-{{ k_parent or k }}"></i>{{ k_label }}<svg><use href="#i-x"/></svg></a>{% endif %}
+      {% if h %}<a class="chip-btn on" href="{{ link(h=None) }}"><svg><use href="#i-pin"/></svg>{{ h }}<svg><use href="#i-x"/></svg></a>{% endif %}
+    </div>
     {% endif %}
-    {% if h %}<a class="chip active" href="{{ link(h=None) }}" title="Filter entfernen">📍 {{ h }} ✕</a>{% endif %}
   </div>
-  {% endif %}
-</div>
 
-<section class="tiles">
-  <div class="tile">
-    <div class="tile-label">Ausgaben{% if is_current %} bisher{% endif %}</div>
-    <div class="tile-value">{{ total | euro }}</div>
-    <div class="tile-sub">{{ delta_badge(delta) }} <span class="muted">{{ compare_note }} ({{ prev_total | euro }})</span></div>
-  </div>
-  <div class="tile">
-    <div class="tile-label">Pro Woche</div>
-    <div class="tile-value">{{ per_week | euro }}</div>
-    <div class="tile-sub muted">im Schnitt{% if is_current %}, bis heute{% endif %}</div>
-  </div>
-  <div class="tile">
-    <div class="tile-label">Einkäufe</div>
-    <div class="tile-value">{{ n_receipts }}</div>
-    <div class="tile-sub muted">{% if avg_receipt %}Ø {{ avg_receipt | euro }} pro Bon{% else %}–{% endif %}</div>
-  </div>
-</section>
+  <section class="kpis">
+    <div class="kpi kpi-main">
+      <span class="kpi-label">Ausgaben{% if is_current %} bisher{% endif %}</span>
+      <strong class="kpi-value">{{ total | euro }}</strong>
+      <span class="kpi-sub">{{ delta_badge(delta) }} <span class="muted">{{ compare_note }}</span></span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Pro Woche</span>
+      <strong class="kpi-value">{{ per_week | euro }}</strong>
+      <span class="kpi-sub muted">im Schnitt</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Einkäufe</span>
+      <strong class="kpi-value">{{ n_receipts }}</strong>
+      <span class="kpi-sub muted">{% if avg_receipt %}Ø {{ avg_receipt | euro }}{% else %}–{% endif %}</span>
+    </div>
+  </section>
 
-<section class="card">
-  <h2>Verlauf</h2>
-  {% if legend | length > 1 %}
-  <ul class="legend">
-    {% for m, lbl in legend %}<li><i class="sw c-{{ m }}"></i>{{ lbl }}</li>{% endfor %}
-  </ul>
+  {% if unassigned %}
+  <a class="nudge" href="/zuordnen">
+    <svg><use href="#i-tag"/></svg>
+    <span><b>{{ unassigned | euro }}</b> noch ohne Kategorie</span>
+    <span class="nudge-cta">Zuordnen<svg><use href="#i-chevron"/></svg></span>
+  </a>
   {% endif %}
-  <div class="trend" role="img" aria-label="Ausgaben je {{ periods[z] }}, letzte {{ trend | length }}">
-    <div class="trend-plot">
-      {% for t in trend_ticks %}
-      <div class="gridline" style="bottom: {{ (t / trend_max * 100) | round(2) }}%"><span>{{ t | euro_short }}</span></div>
-      {% endfor %}
-      <div class="trend-cols">
-        {% for c in trend %}
-        <a class="tcol{% if c.current %} current{% endif %}" href="{{ link(d=c.period.start.isoformat()) }}" title="{{ c.tooltip }}">
-          {% if c.current and c.total %}<span class="capvalue" style="bottom: {{ c.height | round(2) }}%">{{ c.total | euro_short }}</span>{% endif %}
-          <div class="stack" style="height: {{ c.height | round(2) }}%">
-            {% for m, lbl, a in c.parts %}<div class="seg c-{{ m }}" style="flex-grow: {{ [a, 0] | max }}"></div>{% endfor %}
-          </div>
-        </a>
+
+  <section class="card-section">
+    <div class="section-title-row"><h2>Verlauf</h2></div>
+    <div class="trend" role="img" aria-label="Ausgaben je {{ periods[z] }}, letzte {{ trend | length }}">
+      <div class="trend-plot">
+        {% for t in trend_ticks %}
+        <div class="gridline" style="bottom: {{ (t / trend_max * 100) | round(2) }}%"><span>{{ t | euro_short }}</span></div>
         {% endfor %}
+        <div class="trend-cols">
+          {% for c in trend %}
+          <a class="tcol{{ ' current' if c.current }}" href="{{ link(d=c.period.start.isoformat()) }}" title="{{ c.tooltip }}">
+            {% if c.current and c.total %}<span class="capvalue" style="bottom: {{ c.height | round(2) }}%">{{ c.total | euro_short }}</span>{% endif %}
+            <div class="stack" style="height: {{ c.height | round(2) }}%">
+              {% for m, lbl, a in c.parts %}<div class="seg-part c-{{ m }}" style="flex-grow: {{ [a, 0] | max }}"></div>{% endfor %}
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="trend-labels">
+        {% for c in trend %}<span class="{{ 'current' if c.current }}">{{ c.period.short }}</span>{% endfor %}
       </div>
     </div>
-    <div class="trend-labels">
-      {% for c in trend %}<span class="{% if c.current %}current{% endif %}">{{ c.period.short }}</span>{% endfor %}
-    </div>
-  </div>
-  <details class="tableview">
-    <summary class="small">Als Tabelle</summary>
-    <table>
-      <thead><tr><th>Zeitraum</th>{% for m, lbl in legend %}<th class="num">{{ lbl }}</th>{% endfor %}<th class="num">Summe</th></tr></thead>
-      <tbody>
-        {% for c in trend %}
-        <tr><td>{{ c.period.label }}</td>
-          {% for m, lbl in legend %}<td class="num">{% for pm, pl, pa in c.parts if pm == m %}{{ pa | euro }}{% endfor %}</td>{% endfor %}
-          <td class="num"><strong>{{ c.total | euro }}</strong></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </details>
-</section>
-
-<div class="dash-grid">
-  <section class="card">
-    <h2>{% if level == "product" %}Artikel{% else %}Wofür{% endif %}</h2>
-    {% if cat_bars %}
-    <ul class="bars">
-      {% for b in cat_bars %}
-      <li>
-        {% if b.href %}<a href="{{ b.href }}">{% else %}<div>{% endif %}
-          <div class="bar-row1">
-            <span class="bar-label">{% if level != "product" %}<i class="sw c-{{ b.color }}"></i>{% endif %}{{ b.label }}</span>
-            <span class="bar-amount">{{ b.amount | euro }}</span>
-          </div>
-          <div class="bar-track"><div class="bar-fill c-{{ b.color }}" style="width: {{ b.width | round(2) }}%"></div></div>
-          <div class="bar-row3 muted small">
-            <span>{% if level == "product" %}{{ b.count }}× gekauft{% else %}{{ "%.0f" | format(b.share) }} %{% endif %}</span>
-            <span>{{ delta_badge(b.delta) }}</span>
-          </div>
-        {% if b.href %}</a>{% else %}</div>{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="muted">Keine Ausgaben in diesem Zeitraum.</p>{% endif %}
+    {% if legend | length > 1 %}
+    <ul class="legend">{% for m, lbl in legend %}<li><i class="dot c-{{ m }}"></i>{{ lbl }}</li>{% endfor %}</ul>
+    {% endif %}
   </section>
 
-  <section class="card">
-    <h2>Wo</h2>
-    {% if merch_bars %}
-    <ul class="bars">
-      {% for b in merch_bars %}
-      <li>
-        <a href="{{ b.href }}">
-          <div class="bar-row1">
-            <span class="bar-label">{{ b.label }}</span>
-            <span class="bar-amount">{{ b.amount | euro }}</span>
-          </div>
-          <div class="bar-track">
-            <div class="bar-stack" style="width: {{ b.width | round(2) }}%">
-              {% for m, lbl, a, pct in b.parts if a > 0 %}<div class="seg c-{{ m }}" style="flex-grow: {{ a }}" title="{{ lbl }}: {{ a | euro }}"></div>{% endfor %}
+  <div class="dash-grid">
+    <section class="card-section">
+      <h2>{% if level == 'product' %}Artikel{% else %}Wofür{% endif %}</h2>
+      {% if cat_bars %}
+      <ul class="bars">
+        {% for b in cat_bars %}
+        <li>
+          {% if b.href %}<a href="{{ b.href }}">{% else %}<div>{% endif %}
+            <div class="bar-row">
+              <span class="bar-label">{% if level != 'product' %}<i class="dot c-{{ b.color }}"></i>{% endif %}{{ b.label }}</span>
+              <span class="bar-amount">{{ b.amount | euro }}</span>
             </div>
-          </div>
-          <div class="bar-row3 muted small">
-            <span>{{ b.count }} {{ "Einkauf" if b.count == 1 else "Einkäufe" }} · {{ "%.0f" | format(b.share) }} %</span>
-            <span>{{ delta_badge(b.delta) }}</span>
-          </div>
-        </a>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="muted">Keine Einkäufe in diesem Zeitraum.</p>{% endif %}
-  </section>
-</div>
+            <div class="bar-track"><div class="bar-fill c-{{ b.color }}" style="width: {{ b.width | round(2) }}%"></div></div>
+            <div class="bar-meta">
+              <span>{% if level == 'product' %}{{ b.count }}× gekauft{% else %}{{ "%.0f" | format(b.share) }} %{% endif %}</span>
+              {{ delta_badge(b.delta) }}
+            </div>
+          {% if b.href %}</a>{% else %}</div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">Keine Ausgaben in diesem Zeitraum.</p>{% endif %}
+    </section>
 
-{% if products %}
-<section class="card">
-  <h2>Top-Artikel</h2>
-  <table class="products">
-    <thead><tr><th>Artikel</th><th class="num">Anzahl</th><th class="num">Summe</th></tr></thead>
-    <tbody>
-      {% for p in products %}
-      <tr>
-        <td><i class="sw c-{{ p.color }}"></i>{{ p.label }}<div class="muted small">{{ p.extra }}</div></td>
-        <td class="num">{{ p.count }}×</td>
-        <td class="num">{{ p.amount | euro }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+    <section class="card-section">
+      <h2>Wo</h2>
+      {% if merch_bars %}
+      <ul class="bars">
+        {% for b in merch_bars %}
+        <li>
+          <a href="{{ b.href }}">
+            <div class="bar-row">
+              <span class="bar-label">{{ b.label }}</span>
+              <span class="bar-amount">{{ b.amount | euro }}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-stack" style="width: {{ b.width | round(2) }}%">
+                {% for m, lbl, a, pct in b.parts if a > 0 %}<div class="seg-part c-{{ m }}" style="flex-grow: {{ a }}" title="{{ lbl }}: {{ a | euro }}"></div>{% endfor %}
+              </div>
+            </div>
+            <div class="bar-meta">
+              <span>{{ b.count }} {{ 'Einkauf' if b.count == 1 else 'Einkäufe' }} · {{ "%.0f" | format(b.share) }} %</span>
+              {{ delta_badge(b.delta) }}
+            </div>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">Keine Einkäufe in diesem Zeitraum.</p>{% endif %}
+
+      {% if products %}
+      <h2 class="mt">Top-Artikel</h2>
+      <ul class="toplist">
+        {% for p in products %}
+        <li>
+          <i class="dot c-{{ p.color }}"></i>
+          <span class="top-name">{{ p.label }}<small>{{ p.extra }}</small></span>
+          <span class="top-count">{{ p.count }}×</span>
+          <span class="top-amount">{{ p.amount | euro }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="notes">
+    {% if pfand %}<p>Pfand-Saldo im Zeitraum: {{ pfand | euro }} – nicht in den Ausgaben enthalten.</p>{% endif %}
+    {% if review %}<p>{{ review }} Bon{{ 's' if review != 1 }} mit Hinweis <a href="/bons?status=pruefen">„Prüfen“</a>.</p>{% endif %}
+    {% if undated %}<p>{{ undated }} Bon{{ 's' if undated != 1 }} ohne Datum fehlen in der Auswertung.</p>{% endif %}
+  </div>
 {% endif %}
-
-<section class="notes small muted">
-  {% if unassigned %}<p>⚠︎ {{ unassigned | euro }} sind noch keiner Kategorie zugeordnet. <a href="/kategorien">Jetzt zuordnen</a></p>{% endif %}
-  {% if pfand %}<p>Pfand-Saldo im Zeitraum: {{ pfand | euro }} (nicht in den Ausgaben enthalten).</p>{% endif %}
-  {% if review %}<p>{{ review }} Bon{{ "s" if review != 1 }} im Zeitraum mit Status <a href="/bons?status=pruefen">„Prüfen“</a> – gezählt werden die erkannten Positionen.</p>{% endif %}
-  {% if undated %}<p>{{ undated }} Bon{{ "s" if undated != 1 }} ohne Datum fehlen in der Auswertung.</p>{% endif %}
-</section>
+</div>
 {% endblock %}

@@ -61,20 +61,7 @@ def test_running_period_compares_same_days():
 def test_pages():
     c = logged_in_client()
     _data()
-    with get_db() as db:
-        _receipt(db, 5, "REWE", [("QWERT ASDF", 1.0)], "2026-11-06")
-    for url in ["/auswertung", "/auswertung?z=woche", "/auswertung?z=quartal&d=2026-11-01&k=lebensmittel&h=REWE",
-                "/auswertung?z=jahr&k=og", "/auswertung?z=quatsch&d=kaputt", "/kategorien", "/kategorien?ansicht=alle&q=banane"]:
+    for url in ["/", "/?z=woche", "/?z=quartal&d=2026-11-01&k=lebensmittel&h=REWE", "/?z=jahr&k=og"]:
         assert c.get(url).status_code == 200, url
-    page = c.get("/auswertung?z=monat&d=2026-11-01").text
+    page = c.get("/?z=monat&d=2026-11-01").text
     assert "November 2026" in page and "Lebensmittel" in page and "REWE" in page
-    assert "QWERT ASDF" in c.get("/kategorien").text
-    r = c.post("/kategorien/zuordnen", data={"key": "QWERT ASDF", "code": "og", "name": "Quitten"},
-               headers={"HX-Request": "true"})
-    assert r.status_code == 200 and "Gespeichert" in r.text
-    with get_db() as db:
-        item_id = db.execute("SELECT id FROM items WHERE name = 'BANANE' LIMIT 1").fetchone()[0]
-    assert c.post(f"/positionen/{item_id}/kategorie", data={"code": "sw"}, follow_redirects=False).status_code == 303
-    with get_db() as db:
-        assert {r[0] for r in db.execute("SELECT category FROM items WHERE name='BANANE'")} == {"sw"}
-    assert "Quitten" in c.get("/bons/5").text

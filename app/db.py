@@ -9,17 +9,15 @@ from typing import Iterator
 
 from .config import get_settings
 
-STATUS_QUEUED = "warteschlange"
-STATUS_PROCESSING = "verarbeitung"
 STATUS_REVIEW = "pruefen"
 STATUS_DONE = "fertig"
 STATUS_ERROR = "fehler"
+# Aus früheren Versionen (Warteschlange mit KI). Solche Bons werden beim Start neu eingelesen.
+LEGACY_PENDING = ("warteschlange", "verarbeitung")
 
 STATUS_LABELS = {
-    STATUS_QUEUED: "In Warteschlange",
-    STATUS_PROCESSING: "Wird verarbeitet",
-    STATUS_REVIEW: "Prüfen",
     STATUS_DONE: "Fertig",
+    STATUS_REVIEW: "Prüfen",
     STATUS_ERROR: "Fehler",
 }
 
@@ -79,6 +77,22 @@ MIGRATIONS: list[str] = [
     );
 
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    """,
+    # 3: eBon-Details (Steuersatz, Menge) und gemerkte Geräte für die Anmeldung
+    """
+    ALTER TABLE items ADD COLUMN vat REAL;                   -- Steuersatz der Position in Prozent (7 / 19)
+    ALTER TABLE items ADD COLUMN qty TEXT;                   -- "2 Stk x 0,89 €"
+    ALTER TABLE receipts ADD COLUMN purchase_time TEXT;      -- HH:MM
+    ALTER TABLE receipts ADD COLUMN bon_nr TEXT;
+
+    CREATE TABLE devices (
+        id          INTEGER PRIMARY KEY,
+        token_hash  TEXT NOT NULL UNIQUE,       -- SHA-256 des Geräte-Cookies, das Cookie selbst wird nie gespeichert
+        name        TEXT,                       -- z. B. "iPhone · Safari"
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        last_seen   TEXT NOT NULL DEFAULT (datetime('now')),
+        last_ip     TEXT
+    );
     """,
 ]
 

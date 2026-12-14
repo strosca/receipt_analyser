@@ -1,60 +1,60 @@
-import io
-
 from app.db import get_db
 
-from .helpers import PDF_BYTES, logged_in_client
+from .helpers import PDF_DEC, PDF_NOV, logged_in_client, upload
 
 
-def _upload(c):
-    return c.post("/upload", files={"file": ("bon.pdf", io.BytesIO(PDF_BYTES), "application/pdf")}).json()["id"]
-
-
-def _fake_processed(rid):
-    with get_db() as db:
-        db.execute(
-            """UPDATE receipts SET status='pruefen', merchant='REWE', purchase_date='2026-11-03', total=3.00,
-                   review_notes='Summe der Positionen 2,50 € ≠ Gesamtsumme 3,00 €', raw_text='BANANE 1,99'
-               WHERE id=?""",
-            (rid,),
-        )
-        db.executemany(
-            "INSERT INTO items (receipt_id, position, name, price) VALUES (?, ?, ?, ?)",
-            [(rid, 1, "BANANE", 1.99), (rid, 2, "LEERGUT", -0.25), (rid, 3, "MILCH", 0.76)],
-        )
-
-
-def test_list_and_filter():
+def test_empty_start_page():
     c = logged_in_client()
-    rid = _upload(c)
-    _fake_processed(rid)
-    page = c.get("/bons").text
-    assert "REWE" in page and "Prüfen" in page and "03.11.2026" in page
-    assert "REWE" in c.get("/bons?status=pruefen").text
-    assert "REWE" not in c.get("/bons?status=fertig").text
+    page = c.get("/").text
+    assert "Ersten Bon hinzufügen" in page
+    assert c.get("/bons").status_code == 200
+    assert "Alles zugeordnet" in c.get("/zuordnen").text
 
 
-def test_detail_shows_items_notes_and_difference():
+def test_pages_with_data():
     c = logged_in_client()
-    rid = _upload(c)
-    _fake_processed(rid)
-    page = c.get(f"/bons/{rid}").text
-    assert "BANANE" in page and "-0,25 €" in page
-    assert "Bitte prüfen" in page and "Gesamtsumme 3,00 €" in page
-    assert "Abweichung zur Gesamtsumme" in page
-    assert "BANANE 1,99" in page  # Rohtext
-    assert c.get("/bons/9999").status_code == 404
+    rid = upload(c, PDF_NOV).json()["id"]
+    upload(c, PDF_DEC)
+    for url in ["/", "/?z=woche&d=2026-11-27", "/?z=monat&d=2026-11-01&k=lebensmittel&h=REWE", "/?z=jahr&k=mk",
+                "/?z=quatsch&d=kaputt", "/bons", "/bons?status=pruefen", f"/bons/{rid}", f"/bons/{rid}/datei",
+                "/zuordnen", "/zuordnen?ansicht=auto", "/zuordnen?ansicht=fertig", "/zuordnen?q=milch", "/mehr"]:
+        assert c.get(url).status_code == 200, url
+    page = c.get("/?z=monat&d=2026-11-01").text
+    assert "November 2026" in page and "Lebensmittel" in page
+    detail = c.get(f"/bons/{rid}").text
+    assert "La Mia Grande Margherita" in detail and "LAMIAGRANDEMARGH" in detail and "17,80 €" in detail
+    assert "Musterstrasse 12" in detail
+    bons = c.get("/bons").text
+    assert "Dezember 2026" in bons and "November 2026" in bons
 
 
-def test_reprocess_and_delete():
+def test_assign_flow():
     c = logged_in_client()
-    rid = _upload(c)
-    _fake_processed(rid)
-    r = c.post(f"/bons/{rid}/neu", follow_redirects=False)
-    assert r.status_code == 303
+    upload(c, PDF_NOV)
     with get_db() as db:
-        assert db.execute("SELECT status FROM receipts WHERE id=?", (rid,)).fetchone()[0] == "warteschlange"
-    c.post(f"/bons/{rid}/loeschen")
+        db.execute("INSERT INTO receipts (id, file_path, mime_type, file_hash, status, merchant, purchase_date, total)"
+                   " VALUES (99, 'x.pdf', 'application/pdf', 'h99', 'fertig', 'REWE', '2026-11-28', 3.0)")
+        db.execute("INSERT INTO items (receipt_id, position, name, price, vat, product_key)"
+                   " VALUES (99, 1, 'QWERTZ SPEZIAL', 3.0, 7.0, 'QWERTZ SPEZIAL')")
+    page = c.get("/zuordnen").text
+    assert "QWERTZ SPEZIAL" in page and 'value="vr"' in page  # 7 % -> Lebensmittel-Chips
+    r = c.post("/zuordnen", data={"key": "QWERTZ SPEZIAL", "code": "sn", "name": "Spezial-Nüsse", "view": "offen"},
+               headers={"HX-Request": "true"})
+    assert r.status_code == 200 and "is-done" in r.text and 'id="open-badge"' in r.text
     with get_db() as db:
-        assert db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
-    assert c.get(f"/bons/{rid}/datei").status_code == 404
+        assert tuple(db.execute("SELECT category, category_source, display_name FROM items WHERE receipt_id = 99")
+                     .fetchone()) == ("sn", "manuell", "Spezial-Nüsse")
+    assert "Alles zugeordnet" in c.get("/zuordnen").text
+    assert c.post("/zuordnen", data={"key": "QWERTZ SPEZIAL", "code": "nope"}).status_code == 400
+
+
+def test_item_category_change_on_receipt():
+    c = logged_in_client()
+    rid = upload(c, PDF_NOV).json()["id"]
+    with get_db() as db:
+        item_id = db.execute("SELECT id FROM items WHERE name = 'MONTEMEGA'").fetchone()[0]
+    r = c.post(f"/positionen/{item_id}/kategorie", data={"code": "sw"}, headers={"HX-Request": "true"})
+    assert r.headers.get("HX-Refresh") == "true"
+    with get_db() as db:
+        assert db.execute("SELECT category_source FROM items WHERE id = ?", (item_id,)).fetchone()[0] == "manuell"
+    assert c.get(f"/bons/{rid}").status_code == 200

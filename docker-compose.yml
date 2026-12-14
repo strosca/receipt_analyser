@@ -11,14 +11,8 @@ services:
       - "${APP_PORT:-8095}:8000"
     volumes:
       - ./data:/app/data
-    networks:
-      - ki
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-
-networks:
-  ki:
-    external: true

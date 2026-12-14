@@ -1,0 +1,43 @@
+{% if row %}
+{% set suggestion = row.source in ('aehnlich', 'ki', 'haendler') %}
+<li class="acard{{ ' is-saved' if saved }}{{ ' is-done' if saved and view in ('offen', 'vorschlaege') }}">
+  <form method="post" action="/zuordnen" hx-post="/zuordnen" hx-target="closest li" hx-swap="outerHTML">
+    <input type="hidden" name="key" value="{{ row.key }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <div class="acard-head">
+      <div class="acard-names">
+        <input class="acard-name" name="name" value="{{ row.display_name or row.name }}" aria-label="Lesbarer Name"
+               autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <span class="acard-raw"><code>{{ row.name }}</code>
+          <span class="muted">{{ row.n }}× · {{ row.amount | euro }}{% if row.vat %} · {{ row.vat | vat }}{% endif %}</span>
+        </span>
+      </div>
+      {% if saved %}<span class="acard-state ok"><svg><use href="#i-check"/></svg></span>{% endif %}
+    </div>
+    {% if suggestion and row.category and not saved %}
+    <p class="acard-why"><svg><use href="#i-sparkle"/></svg>
+      {% if row.because %}Wie „{{ row.because }}“{% else %}{{ source_labels.get(row.source, 'Vorschlag') }}{% endif %}: <b>{{ label_of(row.category) }}</b>
+    </p>
+    {% endif %}
+    <div class="choices">
+      {% for code in row.choices %}
+      <button type="submit" name="code" value="{{ code }}" class="choice c-{{ main_of(code) }}{{ ' is-current' if row.category == code }}">
+        <i class="dot"></i>{{ short_of(code) }}
+      </button>
+      {% endfor %}
+      <label class="choice choice-more">
+        {% if row.category and row.category not in row.choices %}<i class="dot c-{{ main_of(row.category) }}"></i>{{ short_of(row.category) }}{% else %}Andere …{% endif %}
+        <select data-other aria-label="Andere Kategorie">
+          <option value="" disabled {{ 'selected' if not row.category or row.category in row.choices }}>Andere Kategorie …</option>
+          {% for gm, glabel, opts in groups %}
+          <optgroup label="{{ glabel }}">
+            {% for code, lbl in opts %}<option value="{{ code }}" {{ 'selected' if row.category == code and row.category not in row.choices }}>{{ lbl }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+  </form>
+</li>
+{% endif %}
+{% if oob_badge %}<span class="dot-badge" id="open-badge" hx-swap-oob="true"{% if not open_count %} hidden{% endif %}>{{ open_count }}</span>{% endif %}

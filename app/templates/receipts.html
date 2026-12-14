@@ -1,18 +1,58 @@
 {% extends "base.html" %}
 {% block title %}Bons{% endblock %}
 {% block content %}
-<h1>Bons</h1>
+<div class="page">
+  <div class="page-head row-between">
+    <div>
+      <h1>Bons</h1>
+      <p class="muted">{{ counts.values() | sum }} eBons · PDFs von REWE &amp; Co.</p>
+    </div>
+    <button type="button" class="btn btn-primary hide-mobile" data-upload><svg><use href="#i-plus"/></svg>PDF hinzufügen</button>
+  </div>
 
-<nav class="chips">
-  <a href="/bons" class="chip {% if not status %}active{% endif %}">Alle <span>{{ counts.values() | sum }}</span></a>
-  {% for key, label in labels.items() %}
-    {% if counts.get(key) %}
-    <a href="/bons?status={{ key }}" class="chip {% if status == key %}active{% endif %}">{{ label }} <span>{{ counts[key] }}</span></a>
-    {% endif %}
+  {% if counts.get('pruefen') or counts.get('fehler') %}
+  <nav class="seg seg-sm filter-seg" aria-label="Filter">
+    <a href="/bons" class="{{ 'on' if not status }}">Alle</a>
+    {% for key, label in labels.items() if counts.get(key) %}
+    <a href="/bons?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }} <b>{{ counts[key] }}</b></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% if not groups %}
+  <button type="button" class="dropzone" data-upload>
+    <svg><use href="#i-upload"/></svg>
+    <strong>{% if status %}Keine Bons mit diesem Status{% else %}Ersten eBon hinzufügen{% endif %}</strong>
+    <span class="muted">PDF aus der REWE-App, Mail oder Dateien wählen – mehrere auf einmal gehen auch.</span>
+  </button>
+  {% endif %}
+
+  {% for label, g in groups.items() %}
+  <section class="list-group">
+    <h2 class="group-head"><span>{{ label }}</span><span class="muted">{{ g.total | euro }}</span></h2>
+    <ul class="list">
+      {% for r in g.rows %}
+      <li>
+        <a class="list-row" href="/bons/{{ r.id }}">
+          <span class="row-icon {{ r.status }}">
+            {% if r.status == 'fertig' %}<svg><use href="#i-receipt"/></svg>{% else %}<svg><use href="#i-warn"/></svg>{% endif %}
+          </span>
+          <span class="row-main">
+            <span class="row-title">{{ (r.merchant | merchant) if r.merchant else (r.original_name or ('Bon #' ~ r.id)) }}</span>
+            <span class="row-sub">
+              {{ r.purchase_date | datum(true) if r.purchase_date else 'ohne Datum' }}{% if r.purchase_time %} · {{ r.purchase_time }}{% endif %}
+              · {{ r.item_count }} Artikel
+              {% if r.status == 'fehler' %}· <span class="t-err">{{ r.status_detail | truncate(60) }}</span>
+              {% elif r.status == 'pruefen' %}· <span class="t-warn">prüfen</span>
+              {% elif r.open_items %}· <span class="t-accent">{{ r.open_items }} offen</span>{% endif %}
+            </span>
+          </span>
+          <span class="row-amount">{{ r.total | euro if r.total is not none else '' }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
   {% endfor %}
-</nav>
-
-<div hx-get="/partials/bons{% if status %}?status={{ status }}{% endif %}" hx-trigger="every 10s" hx-swap="innerHTML">
-  {% include "partials/receipt_rows.html" %}
 </div>
 {% endblock %}

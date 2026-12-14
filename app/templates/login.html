@@ -1,17 +1,30 @@
-{% extends "base.html" %}
-{% block title %}Anmelden{% endblock %}
-{% block content %}
-<div class="card narrow">
-  <h1>Kassenbons</h1>
-  {% if error %}<p class="alert error">{{ error }}</p>{% endif %}
-  <form method="post" action="/login" class="stack">
-    <label>Benutzername
-      <input name="username" autocomplete="username" autocapitalize="none" required>
-    </label>
-    <label>Passwort
-      <input name="password" type="password" autocomplete="current-password" required>
-    </label>
-    <button type="submit" class="primary">Anmelden</button>
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0b0f">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Bons">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>Anmelden · Kassenbons</title>
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+</head>
+<body class="login-page">
+  <form class="login-card" method="post" action="/login">
+    <span class="brand-mark lg"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2.2-1.5L13.6 21l-1.6-1.5-1.6 1.5-2.2-1.5L6 21z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/></g></svg></span>
+    <h1>Kassenbons</h1>
+    <p class="muted">Einmal anmelden – dieses Gerät bleibt angemeldet.</p>
+    <input type="hidden" name="next" value="{{ next }}">
+    {# verstecktes Benutzerfeld, damit Passwort-Manager (iCloud-Schlüsselbund) das Passwort zuordnen und ausfüllen #}
+    <input type="text" name="username" value="kassenbons" autocomplete="username" hidden>
+    <input type="password" name="password" placeholder="Passwort" autofocus autocomplete="current-password" aria-label="Passwort" required>
+    {% if error %}<p class="msg msg-error">{{ error }}</p>{% endif %}
+    <button class="btn btn-primary btn-lg" type="submit">Anmelden</button>
   </form>
-</div>
-{% endblock %}
+</body>
+</html>

@@ -270,7 +270,7 @@ def build_dashboard(db: sqlite3.Connection, kind: str, anchor: date, cat: str | 
         elif level == "sub":
             label = C.label_of(key) if key != "offen" else "Nicht zugeordnet"
             color = C.main_of(key) if key != "offen" else "offen"
-            href = link(k=key) if key != "offen" else "/kategorien"
+            href = link(k=key) if key != "offen" else "/zuordnen"
         else:
             label, color, href = names.get(key, key), C.main_of(cat), None
         cat_bars.append(Bar(key, label, color, round(amount, 2), prev=round(prev_g.get(key, 0.0), 2),

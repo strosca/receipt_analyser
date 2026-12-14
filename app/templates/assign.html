@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Zuordnen{% endblock %}
+{% block content %}
+<div class="page narrow">
+  <div class="page-head">
+    <h1>Zuordnen</h1>
+    <p class="muted">Ein Tipp ordnet den Artikel zu – für alle Bons, auch künftige. Aus deinen Zuordnungen lernt die App ähnliche Kürzel.</p>
+  </div>
+
+  <div class="assign-tools">
+    <nav class="seg" aria-label="Ansicht">
+      {% for key, (label, _) in views.items() %}
+      <a href="/zuordnen?ansicht={{ key }}" class="{{ 'on' if view == key and not q }}">{{ label }}{% if counts[key] %} <b>{{ counts[key] }}</b>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    <form class="searchfield" method="get" action="/zuordnen" role="search">
+      <svg class="ico"><use href="#i-search"/></svg>
+      <input type="search" name="q" value="{{ q }}" placeholder="Artikel suchen, z. B. milch" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <input type="hidden" name="ansicht" value="{{ view }}">
+    </form>
+  </div>
+
+  {% if view == 'vorschlaege' and rows and not q %}
+  <form method="post" action="/zuordnen/bestaetigen" class="confirm-bar">
+    <span><svg><use href="#i-sparkle"/></svg>{{ counts['vorschlaege'] }} Vorschläge aus ähnlichen Artikeln</span>
+    <button class="btn btn-success btn-sm" type="submit"><svg><use href="#i-check"/></svg>Alle übernehmen</button>
+  </form>
+  {% endif %}
+
+  {% if rows %}
+  <ul class="assign-list" id="assign-list">
+    {% for row in rows %}{% include "partials/assign_card.html" %}{% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">
+    <svg><use href="#i-check"/></svg>
+    {% if q %}<strong>Nichts gefunden für „{{ q }}“</strong>
+    {% elif view == 'offen' %}<strong>Alles zugeordnet</strong><span>Neue Artikel tauchen hier auf, sobald du Bons hinzufügst.</span>
+    {% elif view == 'vorschlaege' %}<strong>Keine offenen Vorschläge</strong>
+    {% else %}<strong>Noch nichts hier</strong>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

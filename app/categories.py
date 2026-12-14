@@ -70,6 +70,21 @@ SUBCATEGORIES: dict[str, tuple[str, str]] = {
 }
 
 
+# Kurze Namen für Auswahl-Chips (Handy)
+SHORT_LABELS: dict[str, str] = {
+    "og": "Obst & Gemüse", "bb": "Brot & Backwaren", "mk": "Milch & Käse", "fw": "Fleisch & Fisch", "vr": "Vorrat",
+    "tk": "TK & Fertig", "sw": "Süßes", "sn": "Snacks & Nüsse", "ws": "Getränke", "kt": "Kaffee & Tee",
+    "al": "Alkohol", "kp": "Pflege", "ge": "Gesundheit", "ba": "Baby", "re": "Putzmittel", "vb": "Haushalt",
+    "wo": "Wohnen & Garten", "ti": "Tierbedarf", "el": "Elektronik", "kl": "Kleidung", "me": "Medien & Spiele",
+    "kr": "Tanken", "oe": "ÖPNV & Auto", "ga": "Gastro", "hw": "Dienstleistung", "ta": "Tabak", "so": "Sonstiges",
+    "pf": "Pfand",
+}
+
+
+def short_of(code: str | None) -> str:
+    return SHORT_LABELS.get(code or "", "Offen")
+
+
 def main_of(code: str | None) -> str:
     if not code or code not in SUBCATEGORIES:
         return "sonstiges"
@@ -176,6 +191,32 @@ ABBREVIATIONS: dict[str, str] = {
     "MUELLB": "MUELLBEUTEL", "MUELLBEUT": "MUELLBEUTEL", "ALUF": "ALUFOLIE", "FRISCHHF": "FRISCHHALTEFOLIE",
     "GEFRIERB": "GEFRIERBEUTEL", "BACKP": "BACKPAPIER", "BATT": "BATTERIEN", "ALLZWECKR": "ALLZWECKREINIGER",
     "BADR": "BADREINIGER", "GLASR": "GLASREINIGER", "SCHWAMMT": "SCHWAMMTUECHER",
+    # Typische REWE-eBon-Kürzel
+    "FLEISCHS": "FLEISCHSALAT", "FLEISCHSAL": "FLEISCHSALAT", "KRAEU": "KRAEUTER", "KRAEUT": "KRAEUTER",
+    "BROETCH": "BROETCHEN", "BROE": "BROETCHEN", "KAISERBR": "KAISERBROETCHEN",
+    "MEHRKORNBR": "MEHRKORNBROETCHEN", "MEHRK": "MEHRKORN", "LAUGENBROE": "LAUGENBROETCHEN", "BRZ": "BREZEL",
+    "MARGH": "MARGHERITA", "MARGHER": "MARGHERITA", "LAMIAGRANDE": "LA MIA GRANDE", "SALAM": "SALAMI",
+    "SCHINK": "SCHINKEN", "SPEISEQ": "SPEISEQUARK", "SPEISEQU": "SPEISEQUARK",
+    "SCHLAGSAH": "SCHLAGSAHNE", "SCHMAN": "SCHMAND", "FRISCHM": "FRISCHMILCH", "BODENH": "BODENHALTUNG",
+    "FREIL": "FREILAND", "BRUSTFI": "BRUSTFILET",
+    "SPUELMASCH": "SPUELMASCHINE", "GESCHIRRSP": "GESCHIRRSPUELMITTEL",
+    "TOILETTENPAP": "TOILETTENPAPIER", "KIDNEYBO": "KIDNEYBOHNEN",
+    "TOMATENMA": "TOMATENMARK", "PASSAT": "PASSATA", "SONNENBLOEL": "SONNENBLUMENOEL",
+    "MINERALWA": "MINERALWASSER", "MED": "MEDIUM", "CLASS": "CLASSIC", "APFELSCH": "APFELSCHORLE",
+    "MULTIV": "MULTIVITAMIN", "ENERGYDRI": "ENERGYDRINK", "KAFFEEKAPS": "KAFFEEKAPSELN", "MILCHSCHN": "MILCHSCHNITTE",
+    "SCHOKORIEG": "SCHOKORIEGEL", "GUMMIBAER": "GUMMIBAERCHEN", "TORTILLACH": "TORTILLACHIPS",
+    "PAPRIKACH": "PAPRIKACHIPS", "KARTOFFELS": "KARTOFFELSALAT", "NUDELS": "NUDELSALAT",
+    "WEINTRAUB": "WEINTRAUBEN", "SALATGU": "SALATGURKE", "STRAUCHTOM": "STRAUCHTOMATEN", "ROMATOM": "ROMATOMATEN",
+    "SPEISEKARTOFF": "SPEISEKARTOFFELN", "FESTK": "FESTKOCHEND", "MEHLIGK": "MEHLIGKOCHEND", "ZUCCH": "ZUCCHINI",
+    "BLUMENK": "BLUMENKOHL", "BROKK": "BROKKOLI", "EISBERGS": "EISBERGSALAT",
+    "GRATINK": "GRATINKAESE", "REIBEK": "REIBEKAESE", "SCHEIBENK": "SCHEIBENKAESE",
+    "KAESEAUFSCHN": "KAESEAUFSCHNITT", "FRUCHTJOGH": "FRUCHTJOGHURT", "NATURJOGH": "NATURJOGHURT",
+    "GRIECH": "GRIECHISCHER", "MARGAR": "MARGARINE", "STREICHF": "STREICHFETT",
+    "FISCHST": "FISCHSTAEBCHEN", "RAHMSPIN": "RAHMSPINAT", "KROK": "KROKETTEN", "BACKOFENP": "BACKOFENPOMMES",
+    "DUSCHGE": "DUSCHGEL", "MONTEMEGA": "MONTE MEGA", "LAMIAGRANDEMARGH": "LA MIA GRANDE MARGHERITA",
+    "LAMIAGRANDESALAM": "LA MIA GRANDE SALAMI", "WEICHSPUEL": "WEICHSPUELER", "KOFF": "KOFFEIN", "TAFELWA": "TAFELWASSER", "TAFELW": "TAFELWASSER",
+    "KNUSPERMUE": "KNUSPERMUESLI", "MUE": "MUESLI", "SCHO": "SCHOKO", "TORTELL": "TORTELLINI",
+    "FRUCHTZW": "FRUCHTZWERGE",
     # Allgemein
     "STK": "STUECK", "PCK": "PACKUNG", "PKG": "PACKUNG", "BTL": "BEUTEL", "FL": "FLASCHE", "DS": "DOSE",
     "GL": "GLAS", "KL": "KLEIN", "GR": "GROSS", "NAT": "NATUR", "ORIG": "ORIGINAL", "KLASS": "KLASSISCH",
@@ -187,7 +228,7 @@ ABBREVIATIONS: dict[str, str] = {
 # Anzeige: Wörter, die nicht einfach groß/klein geschrieben werden sollen
 _DISPLAY_CASE = {
     "BIO": "Bio", "H-MILCH": "H-Milch", "TK": "TK", "DM": "dm", "DMBIO": "dmBio", "JA": "ja!", "XXL": "XXL",
-    "UHT": "UHT", "ESL": "ESL", "MSC": "MSC", "ASC": "ASC", "COCA": "Coca", "COLA": "Cola", "IPA": "IPA",
+    "UHT": "UHT", "REWE": "REWE", "ESL": "ESL", "MSC": "MSC", "ASC": "ASC", "COCA": "Coca", "COLA": "Cola", "IPA": "IPA",
 }
 _DISPLAY_LOWER = {"MIT", "OHNE", "UND", "IN", "AUS", "VON", "AUF", "ODER", "NATUR", "GESCHNITTEN", "GERIEBEN",
                   "KLEIN", "GROSS", "JUNG", "MITTELALT", "FETTARM", "LAKTOSEFREI", "SORTIERT", "KLASSISCH",
@@ -219,10 +260,19 @@ def _pretty_size(token: str) -> str:
     return token.lower()
 
 
+_GLUED_SIZE = re.compile(r"(?<=[A-Z]{3})(?=\d+[.,]?\d*(?:%|(?:G|KG|ML|L|CL|ER)(?![A-Z])))")
+
+
 def expand_tokens(normalized: str) -> list[str]:
-    """Normalisierte Wörter mit aufgelösten Abkürzungen (Größenangaben bleiben drin)."""
+    """Normalisierte Wörter mit aufgelösten Abkürzungen (Größenangaben bleiben drin).
+
+    Angeklebte Mengen werden abgetrennt: "MILD0,1%" -> "MILD", "0,1%".
+    """
     out: list[str] = []
-    for t in normalized.split():
+    for t in _GLUED_SIZE.sub(" ", normalized).split():
+        if t == "MILCH" and out and out[-1] == "H":
+            out[-1] = "H-MILCH"
+            continue
         out.extend(ABBREVIATIONS.get(t, t).split())
     return out
 
@@ -272,14 +322,16 @@ _RULE_TEXT: list[tuple[str, int, str]] = [
         CAMEMBERT BRIE HALLOUMI MASCARPONE RICOTTA BERGKAESE TILSITER LEERDAMMER BABYBEL PHILADELPHIA FRISCHKAESE
         SCHMELZKAESE HUETTENKAESE =EIER =EI EIERN FREILANDEIER BODENHALTUNG PUDDING DESSERT MILCHREIS GRIESSBRAEI
         SOJADRINK HAFERDRINK MANDELDRINK OATLY ALPRO LAKTOSEFREI MILBONA WEIHENSTEPHAN MUELLER =ZOTT EHRMANN
-        LANDLIEBE ARLA KERRYGOLD DANONE ACTIVIA BECHERGLAS"""),
+        LANDLIEBE ARLA MONTE BAERENMARKE ALMIGHURT FRUCHTZWERGE DANONINO EXQUISA BRESSO GERVAIS
+        SPEISEQUARK MAGERQUARK GRIESSPUDDING GRATINKAESE REIBEKAESE SCHEIBENKAESE KAESEAUFSCHNITT KERRYGOLD DANONE ACTIVIA BECHERGLAS"""),
     # ---- Fleisch, Wurst, Fisch
     ("fw", 2, """FLEISCH HACK HACKFLEISCH RIND RINDER RINDERHACK SCHWEIN SCHWEINE SCHNITZEL STEAK FILET GULASCH
         KOTELETT BRATEN HAEHNCHEN HUEHNCHEN HUHN GEFLUEGEL PUTE PUTEN ENTE LAMM KALB WURST WUERSTCHEN BRATWURST
         WIENER BOCKWURST SALAMI SCHINKEN KOCHSCHINKEN SPECK BACON LEBERWURST LEBERKAESE AUFSCHNITT MORTADELLA
         CHORIZO MERGUEZ CEVAPCICI FRIKADELLE BULETTE NUGGETS DOENER GYROS FISCH LACHS THUNFISCH FORELLE KABELJAU
         SEELACHS GARNELEN SHRIMPS MATJES HERING SARDINEN SURIMI FISCHSTAEBCHEN WIESENHOF RUEGENWALDER HERTA
-        GUTSHOF METT TOFU VEGGIE VEGAN SEITAN TEMPEH"""),
+        GUTSHOF METT FLEISCHSALAT WURSTSALAT FLEISCHWURST GEFLUEGELWURST LYONER TEEWURST HAEHNCHENBRUST
+        BRUSTFILET MINUTENSTEAK HUEFTSTEAK TOFU VEGGIE VEGAN SEITAN TEMPEH"""),
     # ---- Vorrat
     ("vr", 2, """NUDELN PASTA SPAGHETTI PENNE FUSILLI FARFALLE TAGLIATELLE LASAGNE MAKKARONI SPAETZLE GNOCCHI
         TORTELLINI RAVIOLI REIS BASMATI JASMINREIS RISOTTO COUSCOUS BULGUR QUINOA LINSEN KICHERERBSEN
@@ -291,14 +343,17 @@ _RULE_TEXT: list[tuple[str, int, str]] = [
         SAUERKRAUT ROTKOHL APFELMUS KOKOSMILCH SOJASAUCE SOJASOSSE TABASCO MAIS THUNFISCHDOSE"""),
     ("vr", 3, "AUFSTRICH SAUCE SOSSE PESTO =DIP BRATSOSSE"),
     # ---- Tiefkühl & Fertig
+    ("tk", 4, "LAMIAGRANDE"),
     ("tk", 3, """PIZZA STEINOFENPIZZA TIEFKUEHL =TK FERTIGGERICHT SUPPE EINTOPF RAVIOLIDOSE NUDELSALAT
-        KARTOFFELSALAT FLEISCHSALAT WURSTSALAT FERTIGSALAT POMMES PIZZABROETCHEN BAGUETTEBROETCHEN FROSTA IGLO
+        KARTOFFELSALAT FERTIGSALAT POMMES MARGHERITA RISTORANTE TRADIZIONALE FREIBERGER =GUSTAVO =GUSTO
+        TIEFKUEHLPIZZA BACKOFENPOMMES RAHMSPINAT KROKETTEN MAULTASCHEN PIZZABROETCHEN BAGUETTEBROETCHEN FROSTA IGLO
         WAGNER =DR OETKER =ALBERTO BUITONI FRISCHETHEKE SANDWICH SUSHI BOWL LASAGNE MIKROWELLE KROKETTEN
         ROESTI KARTOFFELPUFFER GEMUESEPFANNE"""),
     # ---- Süßes
     ("sw", 2, """SCHOKOLADE SCHOKO SCHOKORIEGEL PRALINE PRALINEN BONBON BONBONS GUMMI GUMMIBAERCHEN FRUCHTGUMMI
         LAKRITZ KAUGUMMI KEKSE KEKS COOKIES WAFFEL WAFFELN RIEGEL MARZIPAN LEBKUCHEN SPEKULATIUS DOMINOSTEINE
         STOLLEN EIS EISCREME EISKONFEKT CREPES DESSERTS NASCHEREI SUESSWAREN MOUSSE PUDDING"""),
+    ("sw", 4, "MILCHSCHNITTE PINGUI KINDERRIEGEL KINDERSCHOKOLADE MANNER HACHEZ"),
     ("sw", 4, """MILKA HARIBO RITTER =SPORT LINDT KINDER FERRERO RAFFAELLO DUPLO HANUTA SNICKERS MARS TWIX BOUNTY
         KITKAT MAOAM TROLLI KATJES NIMM2 WERTHERS MENTOS TICTAC =TIC =TAC LEIBNIZ BAHLSEN PRINZEN OREO
         MERCI TOFFIFEE MON =CHERI MUELLERMILCH LANGNESE MAGNUM CORNETTO BEN =JERRYS HAEAGEN SCHWARTAU
@@ -310,7 +365,8 @@ _RULE_TEXT: list[tuple[str, int, str]] = [
     # ---- Wasser, Saft, Softdrinks
     ("ws", 3, """WASSER MINERALWASSER SPRUDEL SAFT NEKTAR SCHORLE APFELSCHORLE LIMONADE LIMO COLA FANTA SPRITE
         PEPSI MEZZO EISTEE ICETEA ENERGYDRINK ENERGY SMOOTHIE TONIC GINGER =ALE BITTER LEMON
-        DIRECTSAFT DIREKTSAFT ORANGENSAFT APFELSAFT MULTIVITAMIN =SPEZI FRITZ CLUB =MATE MATE"""),
+        DIRECTSAFT DIREKTSAFT ORANGENSAFT APFELSAFT MULTIVITAMIN =SPEZI FRITZ CLUB =MATE MATE
+        KOFFEIN =SHOT SPRUDELWASSER TAFELWASSER"""),
     ("ws", 4, """COCA COCACOLA =RED =BULL REDBULL MONSTER GEROLSTEINER VOLVIC EVIAN ADELHOLZENER SELTERS
         VILSA BAD =VILBEL HOHES =C GRANINI CAPRI VALENSINA RAUCH PUNICA LIPTON SCHWEPPES BIONADE CAPRISONNE
         PAULANER =SPEZI"""),
@@ -319,10 +375,11 @@ _RULE_TEXT: list[tuple[str, int, str]] = [
         INSTANTKAFFEE CREMA LUNGO KAFFEEKAPSELN KAFFEEFILTER"""),
     ("kt", 4, "JACOBS TCHIBO DALLMAYR MELITTA LAVAZZA SENSEO NESPRESSO DOLCE =GUSTO TEEKANNE MESSMER ONNO KRONUNG"),
     # ---- Alkohol
-    ("al", 3, """BIER PILS PILSENER HELLES WEIZEN WEISSBIER HEFEWEIZEN RADLER ALSTER BOCKBIER
+    ("al", 3, """BIER PILS PILSENER HELLES WEISSBIER HEFEWEIZEN RADLER ALSTER BOCKBIER
         WEIN ROTWEIN WEISSWEIN ROSE ROSEWEIN SEKT PROSECCO CHAMPAGNER SCHAUMWEIN WODKA VODKA GIN RUM WHISKY
         WHISKEY LIKOER SCHNAPS APEROL CAMPARI LIMONCELLO AMARETTO TEQUILA COCKTAIL CIDRE GLUEHWEIN
         WEINSCHORLE HUGO SPRIZZ"""),
+    ("al", 2, "WEIZEN WEIZENBIER"),
     ("al", 4, """BECKS KROMBACHER WARSTEINER BITBURGER VELTINS JEVER HEINEKEN CORONA AUGUSTINER TEGERNSEER
         ERDINGER FRANZISKANER OETTINGER RADEBERGER HASSERODER ASTRA FLENSBURGER ROTHAUS GOESSER LUEBZER
         JAEGERMEISTER BACARDI SMIRNOFF ABSOLUT HENKELL ROTKAEPPCHEN FREIXENET MUMM"""),
@@ -348,7 +405,7 @@ _RULE_TEXT: list[tuple[str, int, str]] = [
         COLORWASCHMITTEL VOLLWASCHMITTEL WASCHPULVER WASCHGEL WEICHSPUELER FLECKENTFERNER ENTKALKER REINIGER
         ALLZWECKREINIGER BADREINIGER GLASREINIGER WC-REINIGER WCREINIGER KLOREINIGER ABFLUSSREINIGER
         SCHEUERMILCH ESSIGREINIGER PUTZMITTEL SCHWAMM SCHWAEMME SPUELSCHWAMM PUTZTUCH MIKROFASER LAPPEN
-        WC-STEIN WCSTEIN DUFTSPUELER ENTFETTER"""),
+        WC-STEIN WCSTEIN DUFTSPUELER ENTFETTER SPUELMASCHINE GESCHIRRSPUELMITTEL"""),
     ("re", 4, """DENKMIT FROSCH PRIL FAIRY SOMAT FINISH CALGON PERSIL ARIEL LENOR VANISH SAGROTAN DOMESTOS
         CILLIT =BANG MEISTER =PROPER DANKLORIX GLORIX WC-ENTE WCENTE BREF AJAX VIAKAL SIDOLIN TANDIL"""),
     # ---- Haushaltsbedarf
@@ -440,9 +497,29 @@ _PHRASES: list[_Rule] = [
         ("LUCKY STRIKE", "ta"), ("PALL MALL", "ta"), ("JOHN PLAYER", "ta"), ("FUNNY FRISCH", "sn"),
         ("ROTE BETE", "og"), ("DAS GESUNDE PLUS", "ge"), ("LATTE MACCHIATO", "kt"), ("FLAT WHITE", "kt"),
         ("MAKE UP", "kp"), ("V POWER", "kr"), ("GINGER ALE", "ws"), ("BITTER LEMON", "ws"),
-        ("EISTEE", "ws"), ("ICE TEA", "ws"), ("TIC TAC", "sw"),
+        ("EISTEE", "ws"), ("ICE TEA", "ws"), ("TIC TAC", "sw"), ("LA MIA GRANDE", "tk"),
     ]
 ]
+
+
+# Steuersatz als Hinweis: Lebensmittel haben 7 %, Getränke (außer Milch) und alles, was kein Lebensmittel ist, 19 %.
+# Auf dem REWE-Bon steht das als A (19 %) / B (7 %) hinter jedem Preis. Passt ein Treffer nicht zum Steuersatz,
+# zählt er deutlich weniger ("9 WEIZEN BROETCH" mit 7 % ist kein Bier).
+NOT_AT_7: frozenset[str] = frozenset({"ws", "al", "kp", "ge", "re", "vb", "el", "kl", "kr", "oe", "ta", "pf", "hw"})
+NOT_AT_19: frozenset[str] = frozenset({"og", "bb", "mk", "fw", "vr", "tk", "sw", "sn"})
+TAX_PENALTY = 3
+# Ohne jeden Treffer: die wahrscheinlichsten Kategorien je Steuersatz (für die Schnellauswahl)
+TAX_DEFAULTS = {7.0: ["vr", "mk", "og", "sw", "fw", "bb"], 19.0: ["ws", "kp", "re", "vb", "al", "so"]}
+
+
+def tax_fits(code: str, vat: float | None) -> bool:
+    if vat is None:
+        return True
+    if abs(vat - 7) < 0.5:
+        return code not in NOT_AT_7
+    if abs(vat - 19) < 0.5:
+        return code not in NOT_AT_19
+    return True
 
 
 @dataclass(frozen=True)
@@ -478,18 +555,37 @@ def _token_match(tok: str) -> Match | None:
         score = (end, len(kw), r.weight)
         if best is None or score > best:
             best, found = score, Match(r.code, kw, r.weight)
+    if len(tok) >= 6 and (found is None or best[0] < len(tok)):
+        # Wort endet nicht auf einem Treffer: vielleicht abgeschnitten ("TORTELL" -> TORTELLINI statt TORTE)
+        for r in RULES:
+            if not r.exact and len(r.keyword) > len(tok) and r.keyword.startswith(tok):
+                score = (len(tok), len(r.keyword), r.weight - 1)
+                if best is None or score > best:
+                    best, found = score, Match(r.code, r.keyword, r.weight - 1)
     return found
 
 
-@lru_cache(maxsize=20000)
-def match_rules(name: str) -> Match | None:
-    """Beste Regel für einen Artikelnamen (oder None).
+@lru_cache(maxsize=4096)
+def _suffix_prefix_match(tok: str) -> Match | None:
+    """Abgeschnittenes Wortende in einem Kompositum: "LAMIAGRANDEMARGH" endet auf den Anfang von MARGHERITA."""
+    best: Match | None = None
+    for start in range(1, len(tok) - 4):
+        suffix = tok[start:]
+        for r in RULES:
+            if not r.exact and len(r.keyword) >= 6 and len(r.keyword) > len(suffix) and r.keyword.startswith(suffix):
+                if best is None or r.weight > best.weight:
+                    best = Match(r.code, r.keyword, r.weight - 1)
+        if best:
+            return best
+    return None
 
-    Pro Wort zählt der Kopf des Kompositums; über die Wörter hinweg das stärkste Gewicht, dann das erste Wort.
-    """
+
+@lru_cache(maxsize=20000)
+def rule_candidates(name: str, vat: float | None = None) -> tuple[tuple[tuple, Match], ...]:
+    """Alle Regel-Treffer, beste zuerst. Schlüssel: (Gewicht, -Wortposition, Länge)."""
     tokens = [t for t in expand_tokens(normalize(name)) if not _SIZE_TOKEN.match(t)]
     if not tokens:
-        return None
+        return ()
     candidates: list[tuple[tuple, Match]] = []
     joined = " ".join(tokens)
     for r in _PHRASES:
@@ -497,21 +593,60 @@ def match_rules(name: str) -> Match | None:
         if m:
             idx = len(joined[: m.start()].split())
             candidates.append(((r.weight, -idx, len(r.keyword)), Match(r.code, r.keyword, r.weight)))
+    matched_tokens = set()
     for idx, tok in enumerate(tokens):
         m = _token_match(tok)
         if m:
+            matched_tokens.add(idx)
             candidates.append(((m.weight, -idx, len(m.keyword)), m))
-    if not candidates:
+    for idx, tok in enumerate(tokens):
+        if idx in matched_tokens or len(tok) < 5:
+            continue
         # Abgeschnittene Wörter ("SCHLAGSA", "SPUELMASCHINENT"): Wortanfang eines Schlagworts
-        for idx, tok in enumerate(tokens):
-            if len(tok) < 5:
-                continue
-            for r in RULES:
-                if not r.exact and len(r.keyword) > len(tok) and r.keyword.startswith(tok):
-                    candidates.append(((r.weight - 1, -idx, -len(r.keyword)), Match(r.code, r.keyword, r.weight - 1)))
-    if not candidates:
+        for r in RULES:
+            if not r.exact and len(r.keyword) > len(tok) and r.keyword.startswith(tok):
+                candidates.append(((r.weight - 1, -idx, -len(r.keyword)), Match(r.code, r.keyword, r.weight - 1)))
+        if len(tok) >= 9:
+            m = _suffix_prefix_match(tok)
+            if m:
+                candidates.append(((m.weight, -idx, len(m.keyword)), m))
+    if vat is not None:
+        candidates = [
+            (c if tax_fits(m.code, vat) else (c[0] - TAX_PENALTY, *c[1:]),
+             m if tax_fits(m.code, vat) else Match(m.code, m.keyword, m.weight - TAX_PENALTY))
+            for c, m in candidates
+        ]
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    return tuple(candidates)
+
+
+def match_rules(name: str, vat: float | None = None) -> Match | None:
+    """Beste Regel für einen Artikelnamen (oder None).
+
+    Pro Wort zählt der Kopf des Kompositums; über die Wörter hinweg das stärkste Gewicht, dann das erste Wort.
+    Ist der Steuersatz bekannt, verlieren Treffer, die nicht dazu passen.
+    """
+    cands = rule_candidates(name, vat)
+    if not cands or cands[0][1].weight <= 0:
         return None
-    return max(candidates, key=lambda c: c[0])[1]
+    return cands[0][1]
+
+
+def quick_choices(name: str, vat: float | None, extra: list[str] | None = None, n: int = 4) -> list[str]:
+    """Kategorien für die Schnellauswahl beim Zuordnen: Vorschläge, Regel-Treffer, dann typische je Steuersatz."""
+    out: list[str] = []
+    for code in [*(extra or []), *(m.code for _, m in rule_candidates(name, vat) if m.weight > 0)]:
+        if code and code not in out and code != "pf":
+            out.append(code)
+    if vat is not None:
+        key = 7.0 if abs(vat - 7) < 0.5 else 19.0 if abs(vat - 19) < 0.5 else None
+        for code in TAX_DEFAULTS.get(key, []):
+            if code not in out:
+                out.append(code)
+    for code in ("vr", "mk", "ws", "sw", "kp", "re"):
+        if code not in out:
+            out.append(code)
+    return out[:n]
 
 
 # --------------------------------------------------------------------------- Händler
@@ -587,26 +722,28 @@ class Categorized:
     code: str | None
     source: str | None  # 'regel', 'haendler', 'rabatt' oder None (unbekannt)
     display: str
+    weight: int = 0  # Stärke des Regel-Treffers (1 = schwach, z. B. nur Obst/Geschmack)
 
 
-def categorize_name(name: str, price: float, merchant: str | None, previous_code: str | None) -> Categorized:
-    """Kategorie aus Regeln (ohne gelernte Zuordnungen und ohne KI)."""
+def categorize_name(name: str, price: float, merchant: str | None, previous_code: str | None,
+                    vat: float | None = None) -> Categorized:
+    """Kategorie aus Regeln (ohne gelernte Zuordnungen)."""
     disp = display_name(name)
     norm = " ".join(expand_tokens(normalize(name)))
     shop = merchant_default(merchant)
     if price < 0 and DISCOUNT.search(norm):
         # "RABATT HARIBO" -> Haribo-Kategorie; nur "RABATT" -> Position davor
         rest = DISCOUNT.sub(" ", norm).strip()
-        m = match_rules(rest) if rest else None
+        m = match_rules(rest, vat) if rest else None
         if m and m.code != "pf":
             return Categorized(m.code, "rabatt", disp)
         if previous_code and previous_code != "pf":
             return Categorized(previous_code, "rabatt", disp)
     if shop == "ga" and not PFAND_WORD.search(norm):
         return Categorized("ga", "haendler", disp)  # im Restaurant ist auch die Pizza "Gastro"
-    m = match_rules(name)
+    m = match_rules(name, vat)
     if m:
-        return Categorized(m.code, "regel", disp)
+        return Categorized(m.code, "regel", disp, m.weight)
     if price < 0 and previous_code and previous_code != "pf":
         return Categorized(previous_code, "rabatt", disp)  # unbenannter Abzug, z. B. "-0,20"
     if shop:

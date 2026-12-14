@@ -3,30 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{% block title %}Bons{% endblock %} · Kassenbons</title>
+  <meta name="theme-color" content="#0a0b0f">
+  <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Bons">
-  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="{{ static_url('style.css') }}">
-  {% block head %}{% endblock %}
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>{% block title %}Bons{% endblock %} · Kassenbons</title>
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+  <script src="{{ static_url('htmx.min.js') }}" defer></script>
+  <script src="{{ static_url('app.js') }}" defer></script>
 </head>
-<body>
-  {% if request.session.get("user") %}
-  <nav class="topnav">
-    <a href="/" class="{% if active == 'upload' %}active{% endif %}">Hochladen</a>
-    <a href="/bons" class="{% if active == 'bons' %}active{% endif %}">Bons</a>
-    <a href="/auswertung" class="{% if active == 'auswertung' %}active{% endif %}">Auswertung</a>
-    <a href="/kategorien" class="{% if active == 'kategorien' %}active{% endif %}">Zuordnen</a>
-    <form method="post" action="/logout" class="logout"><button type="submit" title="Abmelden">⎋</button></form>
+<body class="{% block body_class %}{% endblock %}">
+{% include "partials/icons.html" %}
+{% set path = request.url.path %}
+<header class="topbar" id="topbar">
+  <a class="brand" href="/" aria-label="Übersicht">
+    <span class="brand-mark"><svg><use href="#i-receipt"/></svg></span>
+    <span class="brand-name">Kassenbons</span>
+  </a>
+  <nav class="topnav" aria-label="Hauptnavigation">
+    <a href="/" class="{{ 'active' if active == 'start' }}">Übersicht</a>
+    <a href="/bons" class="{{ 'active' if active == 'bons' }}">Bons</a>
+    <a href="/zuordnen" class="{{ 'active' if active == 'zuordnen' }}">Zuordnen{% if open_count %} <span class="count">{{ open_count }}</span>{% endif %}</a>
+    <a href="/mehr" class="{{ 'active' if active == 'mehr' }}">Mehr</a>
   </nav>
-  {% endif %}
-  <main>
-    {% block content %}{% endblock %}
-  </main>
-  <script src="{{ static_url('vendor/htmx.min.js') }}"></script>
-  {% block scripts %}{% endblock %}
+  <div class="topactions">
+    <button type="button" class="btn btn-primary btn-sm" data-upload><svg><use href="#i-plus"/></svg>PDF hinzufügen</button>
+  </div>
+</header>
+
+<main id="main">
+  {% block content %}{% endblock %}
+</main>
+
+<nav class="tabbar" aria-label="Navigation">
+  <a href="/" class="{{ 'active' if active == 'start' }}"><svg><use href="#i-chart"/></svg><span>Übersicht</span></a>
+  <a href="/bons" class="{{ 'active' if active == 'bons' }}"><svg><use href="#i-receipt"/></svg><span>Bons</span></a>
+  <button type="button" class="tab-add" data-upload aria-label="PDF hinzufügen"><span><svg><use href="#i-plus"/></svg></span></button>
+  <a href="/zuordnen" class="{{ 'active' if active == 'zuordnen' }}"><svg><use href="#i-tag"/></svg><span>Zuordnen</span>
+    <span class="dot-badge" id="open-badge"{% if not open_count %} hidden{% endif %}>{{ open_count }}</span></a>
+  <a href="/mehr" class="{{ 'active' if active == 'mehr' }}"><svg><use href="#i-more"/></svg><span>Mehr</span></a>
+</nav>
+
+{# Upload: unsichtbares Dateifeld + Fortschritts-Sheet, von überall erreichbar #}
+<input type="file" id="upload-input" accept="application/pdf,.pdf" multiple hidden>
+<div class="sheet" id="upload-sheet" aria-hidden="true">
+  <div class="sheet-backdrop" data-sheet-close></div>
+  <div class="sheet-panel" role="dialog" aria-label="Bons hochladen">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h3>Bons hochladen</h3><button class="iconbtn" data-sheet-close aria-label="Schließen"><svg><use href="#i-x"/></svg></button></div>
+    <ul class="upload-list" id="upload-list"></ul>
+    <div class="sheet-foot">
+      <button type="button" class="btn btn-ghost" data-upload-more><svg><use href="#i-plus"/></svg>Weitere</button>
+      <button type="button" class="btn btn-primary" id="upload-next">Fertig</button>
+    </div>
+  </div>
+</div>
+<div class="drop-overlay" id="drop-overlay"><div><svg><use href="#i-upload"/></svg><strong>PDFs hier ablegen</strong></div></div>
+
+<div id="toasts" class="toasts" aria-live="polite">{% block toasts %}{% endblock %}</div>
 </body>
 </html>

@@ -71,3 +71,60 @@ def test_merchant_group():
     assert C.merchant_group("dm-drogerie markt") == "dm"
     assert C.merchant_group("Bäckerei Schmidt GmbH") == "Bäckerei Schmidt"
     assert C.merchant_group(None) == "Unbekannt"
+
+
+# --------------------------------------------------------------------------- REWE-eBon, Steuersatz
+
+@pytest.mark.parametrize(
+    "name, vat, code",
+    [
+        # echter Bon vom 27.11.2026
+        ("FLEISCHS.KRAEU", 7, "fw"),
+        ("JOGHURT MILD0,1%", 7, "mk"),
+        ("MONTEMEGA", 7, "mk"),
+        ("MILCHSCHNITTE", 7, "sw"),          # nicht "Milch"
+        ("LAMIAGRANDEMARGH", 7, "tk"),       # abgeschnittenes MARGHERITA im Kompositum
+        ("9 WEIZEN BROETCH", 7, "bb"),       # 7 % -> kein Bier
+        ("MILCHREIS", 7, "mk"),
+        ("ORANGE+KOFFEIN", 19, "ws"),        # 19 % -> Getränk, nicht Obst
+        ("PFAND 0,15 EUR", 19, "pf"),
+        ("HOHES C SHOT", 19, "ws"),
+        ("PFAND 0,25 EURO", 19, "pf"),
+        ("JA! SPUELMASCH.TABS", 19, "re"),
+        ("REWE BIO HAFERFL.", 7, "vr"),
+        ("HEFEWEIZEN", 19, "al"),
+    ],
+)
+def test_rewe_items_with_vat(name, vat, code):
+    m = C.match_rules(name, vat)
+    assert m is not None and m.code == code, (name, m)
+
+
+def test_vat_flips_ambiguous_words():
+    assert C.match_rules("WEIZEN", 19).code == "al"
+    assert C.match_rules("WEIZEN", 7) is None or C.match_rules("WEIZEN", 7).code != "al"
+    assert C.tax_fits("mk", 7.0) and not C.tax_fits("mk", 19.0)
+    assert C.tax_fits("ws", None)
+
+
+def test_quick_choices_follow_vat():
+    food = C.quick_choices("XYZ 123", 7.0)
+    drinks = C.quick_choices("XYZ 123", 19.0)
+    assert len(food) == 4 and food[0] in ("vr", "mk") and "ws" not in food
+    assert drinks[0] == "ws" and "mk" not in drinks
+    assert C.quick_choices("MILCHSCHNITTE", 7.0)[0] == "sw"
+
+
+@pytest.mark.parametrize(
+    "raw, nice",
+    [
+        ("FLEISCHS.KRAEU", "Fleischsalat Kräuter"),
+        ("JOGHURT MILD0,1%", "Joghurt Mild 0,1%"),
+        ("9 WEIZEN BROETCH", "9 Weizen Brötchen"),
+        ("H-MILCH 3,5%", "H-Milch 3,5%"),
+        ("REWE BIO HAFERFL.", "REWE Bio Haferflocken"),
+        ("LAMIAGRANDEMARGH", "La Mia Grande Margherita"),
+    ],
+)
+def test_rewe_display_names(raw, nice):
+    assert C.display_name(raw) == nice

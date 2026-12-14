@@ -1,100 +1,84 @@
 {% extends "base.html" %}
-{% block title %}{{ r.merchant or ("Bon #" ~ r.id) }}{% endblock %}
-{% block head %}{% if busy %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block title %}{{ r.merchant | merchant if r.merchant else 'Bon' }}{% endblock %}
 {% block content %}
-<p class="small"><a href="/bons">← Alle Bons</a></p>
+<div class="page narrow">
+  <a class="back-btn" href="/bons" data-back><svg><use href="#i-chevron"/></svg>Bons</a>
 
-<div class="detail-head">
-  <div>
-    <h1>{{ r.merchant or ("Bon #" ~ r.id) }}</h1>
-    <p class="muted small">
-      <span class="badge {{ r.status }}">{{ labels[r.status] }}</span>
-      {% if r.status_detail %} · {{ r.status_detail }}{% endif %}
-    </p>
+  <header class="bon-head">
+    <div class="bon-title">
+      <h1>{{ r.merchant | merchant if r.merchant else ('Bon #' ~ r.id) }}</h1>
+      <p class="muted">
+        {{ r.purchase_date | datum(true) if r.purchase_date else 'ohne Datum' }}{% if r.purchase_time %} · {{ r.purchase_time }} Uhr{% endif %}
+        {% if r.payment_method %} · {{ r.payment_method }}{% endif %}
+      </p>
+      {% if r.branch %}<p class="muted small"><svg class="ico-inline"><use href="#i-pin"/></svg>{{ r.branch }}</p>{% endif %}
+    </div>
+    <div class="bon-total">
+      <strong>{{ r.total | euro }}</strong>
+      {% if pfand %}<small class="muted">davon Pfand {{ pfand | euro }}</small>{% endif %}
+    </div>
+  </header>
+
+  {% if r.status == 'fehler' %}
+  <div class="msg msg-error"><strong>Konnte nicht gelesen werden.</strong> {{ r.status_detail }}</div>
+  {% elif review_notes %}
+  <div class="msg msg-warn">
+    <strong>Bitte prüfen</strong>
+    <ul>{% for n in review_notes %}<li>{{ n }}</li>{% endfor %}</ul>
   </div>
-  <div class="actions">
-    {% if r.status != "verarbeitung" %}
-    <form method="post" action="/bons/{{ r.id }}/neu"><button type="submit">Neu verarbeiten</button></form>
+  {% endif %}
+
+  {% if items %}
+  <ul class="items">
+    {% for i in items %}
+    {% set main = main_of(i.category) if i.category else 'offen' %}
+    <li class="item">
+      <div class="item-main">
+        <span class="item-name">{{ i.display_name or i.name }}</span>
+        <span class="item-sub">
+          <code>{{ i.name }}</code>{% if i.qty %} · {{ i.qty }}{% endif %}
+        </span>
+      </div>
+      <div class="item-side">
+      <span class="item-price {{ 'neg' if i.price < 0 }}">{{ i.price | euro }}</span>
+      <form class="item-cat" method="post" action="/positionen/{{ i.id }}/kategorie"
+            hx-post="/positionen/{{ i.id }}/kategorie" hx-trigger="change">
+        <label class="cat-pill c-{{ main }}{{ ' is-open' if not i.category }}{{ ' is-suggestion' if i.category_source in ('aehnlich', 'ki', 'haendler') }}">
+          <i class="dot"></i>{{ short_of(i.category) if i.category else 'Zuordnen' }}
+          {% if i.category_source in ('aehnlich', 'ki', 'haendler') %}<em>?</em>{% endif %}
+          <select name="code" aria-label="Kategorie für {{ i.display_name or i.name }}">
+            <option value="" {{ 'selected' if not i.category }}>– offen –</option>
+            {% for gm, glabel, opts in groups %}
+            <optgroup label="{{ glabel }}">
+              {% for code, lbl in opts %}<option value="{{ code }}" {{ 'selected' if i.category == code }}>{{ lbl }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+        <noscript><button type="submit" class="btn btn-sm btn-ghost">OK</button></noscript>
+      </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="items-foot">
+    <span>Summe der Positionen</span><strong>{{ items_sum | euro }}</strong>
+  </div>
+  <p class="hint">Eine geänderte Kategorie gilt für diesen Artikel auf allen Bons, auch künftigen.</p>
+  {% endif %}
+
+  <div class="actions-row">
+    <a class="btn btn-ghost" href="/bons/{{ r.id }}/datei" target="_blank" rel="noopener"><svg><use href="#i-file"/></svg>PDF öffnen</a>
+    <form method="post" action="/bons/{{ r.id }}/neu"><button class="btn btn-ghost" type="submit"><svg><use href="#i-refresh"/></svg>Neu einlesen</button></form>
     <form method="post" action="/bons/{{ r.id }}/loeschen" onsubmit="return confirm('Bon wirklich löschen?')">
-      <button type="submit" class="danger">Löschen</button>
+      <button class="btn btn-danger" type="submit"><svg><use href="#i-trash"/></svg>Löschen</button>
     </form>
-    {% endif %}
   </div>
-</div>
 
-{% if review_notes %}
-<div class="alert warn">
-  <strong>Bitte prüfen:</strong>
-  <ul>{% for n in review_notes %}<li>{{ n }}</li>{% endfor %}</ul>
-</div>
-{% endif %}
-
-<div class="detail-grid">
-  <section class="card preview">
-    {% if r.mime_type == "application/pdf" %}
-      <iframe src="/bons/{{ r.id }}/datei" title="Bon als PDF"></iframe>
-    {% else %}
-      <img src="/bons/{{ r.id }}/datei" alt="Foto des Bons" loading="lazy">
-    {% endif %}
-    <p class="small"><a href="/bons/{{ r.id }}/datei" target="_blank" rel="noopener">Datei in voller Größe öffnen</a></p>
-  </section>
-
-  <section>
-    <div class="card">
-      <dl class="facts">
-        <dt>Händler</dt><dd>{{ r.merchant or "–" }}</dd>
-        <dt>Filiale</dt><dd>{{ r.branch or "–" }}</dd>
-        <dt>Datum</dt><dd>{{ r.purchase_date | datum }}</dd>
-        <dt>Gesamtsumme</dt><dd>{{ r.total | euro }}</dd>
-        <dt>Zahlungsart</dt><dd>{{ r.payment_method or "–" }}</dd>
-        <dt>Text aus</dt><dd>{{ {"pdf": "PDF-Textebene", "ocr": "Texterkennung (OCR)"}.get(r.text_source, "–") }}</dd>
-      </dl>
-    </div>
-
-    <div class="card">
-      <h2>Positionen ({{ items | length }})</h2>
-      {% if items %}
-      <table>
-        <thead><tr><th>Artikel</th><th>Kategorie</th><th class="num">Preis</th></tr></thead>
-        <tbody>
-          {% for i in items %}
-          <tr>
-            <td>{{ i.display_name or i.name }}{% if i.display_name and i.display_name != i.name %}<div class="muted small"><code>{{ i.name }}</code></div>{% endif %}</td>
-            <td class="itemcat">
-              <form method="post" action="/positionen/{{ i.id }}/kategorie" hx-post="/positionen/{{ i.id }}/kategorie" hx-trigger="change">
-                <i class="sw c-{{ main_of(i.category) if i.category else 'offen' }}"></i>
-                {% with current = i.category %}{% include "partials/category_select.html" %}{% endwith %}
-                <noscript><button type="submit">OK</button></noscript>
-              </form>
-              {% if i.category_source and i.category_source != "regel" %}<span class="srcbadge {{ i.category_source }}">{{ source_labels.get(i.category_source, i.category_source) }}</span>{% endif %}
-            </td>
-            <td class="num {% if i.price < 0 %}neg{% endif %}">{{ i.price | euro }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-        <tfoot>
-          <tr><th colspan="2">Summe der Positionen</th><th class="num">{{ items_sum | euro }}</th></tr>
-          {% if r.total is not none and (items_sum - r.total) | abs > 0.005 %}
-          <tr><th colspan="2">Abweichung zur Gesamtsumme</th><th class="num neg">{{ (items_sum - r.total) | euro }}</th></tr>
-          {% endif %}
-        </tfoot>
-      </table>
-      {% elif busy %}
-      <p class="muted">Wird noch verarbeitet … Die Seite aktualisiert sich automatisch.</p>
-      {% else %}
-      <p class="muted">Keine Positionen.</p>
-      {% endif %}
-    </div>
-
-    <details class="card">
-      <summary>Erkannter Rohtext</summary>
-      <pre class="rawtext">{{ r.raw_text or "(noch kein Text)" }}</pre>
-    </details>
-    <details class="card">
-      <summary>Antwort der KI</summary>
-      <pre class="rawtext">{{ r.llm_raw or "(noch keine Antwort)" }}</pre>
-    </details>
-    <p class="muted small">Hochgeladen {{ r.created_at }} UTC{% if r.original_name %} · {{ r.original_name }}{% endif %} · Versuche: {{ r.attempts }}</p>
-  </section>
+  <details class="panel">
+    <summary><span>Text aus dem PDF</span><svg class="chev"><use href="#i-chevron"/></svg></summary>
+    <pre class="rawtext">{{ r.raw_text or '(kein Text)' }}</pre>
+  </details>
+  <p class="hint">Hochgeladen {{ r.created_at | datum }}{% if r.original_name %} · {{ r.original_name }}{% endif %}{% if r.bon_nr %} · Bon-Nr. {{ r.bon_nr }}{% endif %}</p>
 </div>
 {% endblock %}

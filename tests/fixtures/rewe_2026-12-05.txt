@@ -1,0 +1,28 @@
+                REWE Markt GmbH
+              Musterstrasse 12
+             12345 Musterstadt
+      UID Nr.: DE812706034
+                                     EUR
+BANANE CHIQUITA                   1,87 B
+     1,246 kg x    1,50 EUR/kg
+GOUDA JG.SCHB.                    2,29 B
+H-MILCH 3,5%                      2,38 B
+          2 Stk x    1,19
+JA! SPUELMASCH.TABS               3,49 A
+COCA COLA 1,0L                    1,29 A
+PFAND 0,25 EURO                   0,25 A *
+REWE BIO HAFERFL.                 1,19 B
+LEERGUT                          -0,75 A *
+PREISVORTEIL                     -0,30 B
+-----------------------------------------
+SUMME                     EUR    11,71
+=========================================
+Geg. Girocard             EUR    11,71
+
+Steuer  %       Netto     Steuer    Brutto
+A=  19,0%        3,61       0,67      4,28
+B=   7,0%        6,94       0,49      7,43
+Gesamtbetrag    10,55       1,16     11,71
+
+05.12.2026   09:12      Bon-Nr.:2201
+Markt:5678   Kasse:1    Bed.:654321
