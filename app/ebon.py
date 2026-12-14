@@ -8,6 +8,8 @@ Erwartetes Format (REWE-eBon, andere Händler mit gleichem Aufbau gehen auch):
               2 Stk x    0,89               <- Mengenzeile gehört zum Artikel darüber
     BANANE CHIQUITA               1,87 B
          1,246 kg x    1,50 EUR/kg          <- Gewichtszeile ebenso
+    APFEL BRAEBURN                0,83 B
+         Handeingabe E-Bon   0,277 kg       <- an der Waage gewogen: nur das Gewicht
     PFAND 0,25 EURO               0,25 A *  <- * = kein Bonus, egal
     LEERGUT                      -0,75 A
     ----------------------------------------
@@ -33,6 +35,8 @@ QTY_LINE = re.compile(
     r"(?:\s*EUR\s*/\s*(?:kg|l|Stk))?\s*(?P<total>" + AMOUNT + r")?\s*(?:[A-Z](?:\s*\*+)?)?\s*$",
     re.I,
 )
+# Waage an der Kasse: "Handeingabe E-Bon   0,794 kg" (Preis steht schon in der Artikelzeile darüber)
+WEIGHT_LINE = re.compile(r"^\s*(?:[^\d\s][^\d]*?\s+)?(?P<kg>\d+,\d{1,3})\s*kg\s*$", re.I)
 TOTAL_LINE = re.compile(rf"^\s*SUMME\b.*?(?P<amount>{AMOUNT})\s*$", re.I)
 PAID_LINE = re.compile(rf"^\s*Geg(?:eben|\.)\s+(?P<method>.+?)\s+(?:EUR\s+)?(?P<amount>{AMOUNT})\s*$", re.I)
 TAX_ROW = re.compile(
@@ -157,6 +161,13 @@ def parse_text(text: str) -> Ebon:
             if q.group("total"):
                 # Variante: Artikelzeile zeigt den Einzelpreis, Mengenzeile den Gesamtpreis
                 item.price = amount(q.group("total"))
+            continue
+        w = WEIGHT_LINE.match(line)
+        if w and ebon.items:
+            item = ebon.items[-1]
+            kg = float(w.group("kg").replace(",", "."))
+            per_kg = f" à {item.price / kg:.2f} €/kg".replace(".", ",") if kg > 0 and item.price > 0 else ""
+            item.qty = f"{w.group('kg')} kg{per_kg}"
             continue
         m = ITEM_LINE.match(line)
         if m:

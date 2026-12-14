@@ -1,0 +1,33 @@
+                REWE Markt GmbH
+              Musterstrasse 12
+             12345 Musterstadt
+      UID Nr.: DE812706034
+                                     EUR
+PATROS SCHAF-FET                  3,58 B
+          2 Stk x    1,79
+ALLIOLI                           2,59 B
+KR.BUTTERBAGUETT                  0,99 B
+BANANE  REWE BW                   1,98 B
+     Handeingabe E-Bon   0,794 kg
+APFEL BRAEBURN                    0,83 B
+     Handeingabe E-Bon   0,277 kg
+JOGHURT GR.ART                    0,66 B
+          2 Stk x    0,33
+KNUSPER JOGHURT                   0,33 B
+PIZZA AMORE                       5,98 B
+          2 Stk x    2,99
+BRATKARTOFFELN                    1,49 B
+ACE-TRUNK                         1,29 A
+PFAND 0,15 EUR                    0,15 A *
+-----------------------------------------
+SUMME                     EUR    19,87
+=========================================
+Geg. VISA                 EUR    19,87
+
+Steuer  %       Netto     Steuer    Brutto
+A=  19,0%        1,21       0,23      1,44
+B=   7,0%       17,22       1,21     18,43
+Gesamtbetrag    18,43       1,44     19,87
+
+14.12.2026   17:58      Bon-Nr.:4321
+Markt:5678   Kasse:3    Bed.:123456

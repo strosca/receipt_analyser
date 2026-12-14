@@ -60,3 +60,14 @@ def test_mismatch_is_flagged():
 def test_not_a_receipt():
     with pytest.raises(EbonError):
         parse_text("Sehr geehrte Damen und Herren,\nanbei die Unterlagen.\n")
+
+
+def test_scale_lines_handeingabe():
+    """Obst/Gemüse an der Waage gewogen: "Handeingabe E-Bon 0,794 kg" gehört zum Artikel darüber."""
+    e, _ = parse_pdf(FIXTURES / "rewe_2026-12-14.pdf")
+    assert e.ok, e.problems
+    assert e.total == 19.87 and len(e.items) == 11 and not e.unparsed
+    by_name = {i.name: i for i in e.items}
+    assert by_name["BANANE REWE BW"].qty == "0,794 kg à 2,49 €/kg"
+    assert by_name["APFEL BRAEBURN"].qty == "0,277 kg à 3,00 €/kg"
+    assert by_name["PIZZA AMORE"].qty == "2 Stk x 2,99 €"
