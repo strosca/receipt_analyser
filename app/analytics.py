@@ -6,6 +6,7 @@ gerechnet statt in SQL. Das hält die Logik (Händler vereinheitlichen, Filter, 
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -86,6 +87,10 @@ def period_of(kind: str, d: date) -> Period:
 
 # --------------------------------------------------------------------------- Daten
 
+_PIECES = re.compile(r"^\s*(\d+)\s*(?:Stk|St)\b", re.I)
+_KG = re.compile(r"^\s*(\d+(?:,\d+)?)\s*kg\b", re.I)
+
+
 @dataclass
 class Row:
     day: date
@@ -95,6 +100,20 @@ class Row:
     key: str
     code: str | None
     price: float
+    qty: str | None = None  # "2 Stk x 0,89 €" / "0,794 kg à 2,49 €/kg" vom Bon
+
+    @property
+    def pieces(self) -> int:
+        """Stückzahl: "2 Stk x 0,89" = 2, gewogene Ware = 0 (zählt als kg), Rabatte = 0."""
+        if self.price <= 0 or self.kg:
+            return 0
+        m = _PIECES.match(self.qty or "")
+        return int(m.group(1)) if m else 1
+
+    @property
+    def kg(self) -> float:
+        m = _KG.match(self.qty or "")
+        return float(m.group(1).replace(",", ".")) if m and self.price > 0 else 0.0
 
     @property
     def main(self) -> str:
@@ -104,7 +123,7 @@ class Row:
 def load_rows(db: sqlite3.Connection, start: date, end: date) -> list[Row]:
     rows = db.execute(
         f"""SELECT r.id, r.purchase_date, r.merchant, r.total, i.name, i.display_name, i.product_key,
-                   i.category, i.price
+                   i.category, i.price, i.qty
               FROM receipts r LEFT JOIN items i ON i.receipt_id = r.id
              WHERE r.status IN ({','.join('?' * len(COUNTED_STATUS))})
                AND r.purchase_date >= ? AND r.purchase_date < ?""",
@@ -123,7 +142,7 @@ def load_rows(db: sqlite3.Connection, start: date, end: date) -> list[Row]:
                                C.merchant_default(r["merchant"]), float(r["total"])))
             continue
         out.append(Row(day, r["id"], merchant, r["display_name"] or r["name"], r["product_key"] or r["name"],
-                       r["category"], float(r["price"])))
+                       r["category"], float(r["price"]), r["qty"]))
     return out
 
 
@@ -141,8 +160,17 @@ class Bar:
     delta: float | None = None  # in Prozent
     href: str | None = None
     parts: list[tuple[str, str, float, float]] = field(default_factory=list)  # (main, Label, Betrag, Anteil%)
-    count: int = 0
+    count: int = 0  # Stück (bei Artikeln) bzw. Einkäufe (bei Händlern)
+    kg: float = 0.0  # gewogene Menge (Obst, Gemüse an der Waage)
     extra: str = ""
+
+    @property
+    def amount_text(self) -> str:
+        """'3×', '1,07 kg' oder '2× · 0,5 kg'"""
+        kg = f"{self.kg:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " kg" if self.kg else ""
+        if self.count and kg:
+            return f"{self.count}× · {kg}"
+        return kg or f"{self.count}×"
 
 
 @dataclass
@@ -260,9 +288,12 @@ def build_dashboard(db: sqlite3.Connection, kind: str, anchor: date, cat: str | 
     cat_bars: list[Bar] = []
     names: dict[str, str] = {}
     counts: dict[str, int] = defaultdict(int)
+    kgs: dict[str, float] = defaultdict(float)
     for r in rows:
         names.setdefault(r.key, r.name)
-        counts[r.key if level == "product" else (r.main if level == "main" else (r.code or "offen"))] += 1
+        k = r.key if level == "product" else (r.main if level == "main" else (r.code or "offen"))
+        counts[k] += r.pieces
+        kgs[k] += r.kg
     for key, amount in now_g.items():
         if level == "main":
             label, color = main_title(key), key
@@ -274,7 +305,7 @@ def build_dashboard(db: sqlite3.Connection, kind: str, anchor: date, cat: str | 
         else:
             label, color, href = names.get(key, key), C.main_of(cat), None
         cat_bars.append(Bar(key, label, color, round(amount, 2), prev=round(prev_g.get(key, 0.0), 2),
-                            href=href, count=counts.get(key, 0)))
+                            href=href, count=counts.get(key, 0), kg=round(kgs.get(key, 0.0), 3)))
     cat_bars.sort(key=lambda b: -b.amount)
     if level == "product":
         cat_bars = cat_bars[:25]
@@ -316,8 +347,9 @@ def build_dashboard(db: sqlite3.Connection, kind: str, anchor: date, cat: str | 
         for key, rs in pg.items():
             amount = round(sum(r.price for r in rs), 2)
             code = rs[-1].code
-            products.append(Bar(key, rs[-1].name, rs[-1].main, amount, count=len(rs),
-                                extra=C.label_of(code) if code else "Nicht zugeordnet"))
+            products.append(Bar(key, rs[-1].name, rs[-1].main, amount, count=sum(r.pieces for r in rs),
+                                kg=round(sum(r.kg for r in rs), 3),
+                                extra=C.short_of(code) if code else "Nicht zugeordnet"))
         products.sort(key=lambda b: (-b.amount, -b.count))
         products = products[:15]
 

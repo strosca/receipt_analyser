@@ -65,3 +65,20 @@ def test_pages():
         assert c.get(url).status_code == 200, url
     page = c.get("/?z=monat&d=2026-11-01").text
     assert "November 2026" in page and "Lebensmittel" in page and "REWE" in page
+
+
+def test_top_articles_count_pieces_and_kg():
+    """2 Stk x 2,99 sind zwei Pizzen, nicht ein Kauf; gewogene Ware zählt in kg."""
+    from .helpers import FIXTURES, upload
+    c = logged_in_client()
+    upload(c, FIXTURES / "rewe_2026-12-14.pdf")
+    upload(c, FIXTURES / "rewe_2026-11-27.pdf")
+    with get_db() as db:
+        d = A.build_dashboard(db, "jahr", date(2026, 12, 14), None, None, today=date(2026, 12, 14))
+        top = {b.label: b.amount_text for b in d["products"]}
+        assert top["Pizza Amore"] == "2×"
+        assert top["Banane REWE Beste Wahl"] == "0,79 kg"
+        assert top["La Mia Grande Margherita"] == "1×"
+        d = A.build_dashboard(db, "jahr", date(2026, 12, 14), "mk", None, today=date(2026, 12, 14))
+        arts = {b.label: b.count for b in d["cat_bars"]}
+        assert arts["Patros Schafskäse Feta"] == 2 and arts["Joghurt Mild 0,1%"] == 2

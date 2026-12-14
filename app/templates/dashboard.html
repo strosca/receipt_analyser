@@ -101,7 +101,7 @@
             </div>
             <div class="bar-track"><div class="bar-fill c-{{ b.color }}" style="width: {{ b.width | round(2) }}%"></div></div>
             <div class="bar-meta">
-              <span>{% if level == 'product' %}{{ b.count }}× gekauft{% else %}{{ "%.0f" | format(b.share) }} %{% endif %}</span>
+              <span>{% if level == 'product' %}{{ b.amount_text }} gekauft{% else %}{{ "%.0f" | format(b.share) }} %{% endif %}</span>
               {{ delta_badge(b.delta) }}
             </div>
           {% if b.href %}</a>{% else %}</div>{% endif %}
@@ -144,7 +144,7 @@
         <li>
           <i class="dot c-{{ p.color }}"></i>
           <span class="top-name">{{ p.label }}<small>{{ p.extra }}</small></span>
-          <span class="top-count">{{ p.count }}×</span>
+          <span class="top-count">{{ p.amount_text }}</span>
           <span class="top-amount">{{ p.amount | euro }}</span>
         </li>
         {% endfor %}
