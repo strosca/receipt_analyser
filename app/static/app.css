@@ -436,3 +436,20 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .dash-head .seg { justify-self: start; }
 @media (max-width: 520px) { .device-list li { grid-template-columns: 1fr auto; } .device-list .row-icon { display: none; } }
+
+/* ------------------------------------------------------------------ Kurzbefehl */
+.link-card { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center; padding: 14px; margin-bottom: 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); }
+.link-card .chev { width: 18px; height: 18px; color: var(--text-3); }
+@media (hover: hover) { .link-card:hover { background: var(--surface-2); } }
+.row-icon.accent { background: rgba(255, 178, 36, .12); color: var(--accent); }
+.card-section h2 .step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 10px; border-radius: 50%; background: var(--accent-grad); color: var(--accent-ink); font-size: 13px; font-weight: 800; vertical-align: 2px; }
+.copyfield { display: grid; gap: 6px; margin-top: 14px; }
+.copyfield label { font-size: 12px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
+.copyfield > div { display: flex; gap: 8px; }
+.copyfield input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--border-2); background: var(--bg-2); font: 13px var(--mono); color: var(--text); outline: none; }
+.copyfield .btn.copied { background: rgba(61, 220, 151, .16); color: var(--ok); box-shadow: none; }
+.howto.steps > li { padding-left: 4px; }
+.howto ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.howto small { color: var(--text-3); }
+.sample { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+.howto code { white-space: nowrap; word-break: normal; }

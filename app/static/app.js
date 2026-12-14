@@ -119,6 +119,23 @@
     } catch (_) {}
   });
 
+  // ---------------------------------------------------------------- Kopieren (auch ohne HTTPS, wo navigator.clipboard fehlt)
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    const input = $(btn.dataset.copy);
+    let ok = false;
+    try { await navigator.clipboard.writeText(input.value); ok = true; } catch (_) {}
+    if (!ok) {
+      input.focus(); input.setSelectionRange(0, input.value.length);
+      try { ok = document.execCommand("copy"); } catch (_) {}
+    }
+    const old = btn.innerHTML;
+    btn.classList.add("copied");
+    btn.innerHTML = ok ? '<svg><use href="#i-check"/></svg>Kopiert' : "Markiert – jetzt kopieren";
+    setTimeout(() => { btn.classList.remove("copied"); btn.innerHTML = old; }, 2200);
+  });
+
   // ---------------------------------------------------------------- Toasts
   const arm = (t) => { if (t.dataset.armed) return; t.dataset.armed = 1; setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 320); }, 3800); };
   $$(".toast").forEach(arm);

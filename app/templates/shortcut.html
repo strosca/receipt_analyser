@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Kurzbefehl{% endblock %}
+{% block content %}
+<div class="page narrow">
+  <a class="back-btn" href="/mehr" data-back><svg><use href="#i-chevron"/></svg>Mehr</a>
+  <div class="page-head">
+    <h1>Kurzbefehl</h1>
+    <p class="muted">eBon in der REWE-App, in Mail oder in Dateien über <b>Teilen</b> → <b>An Kassenbons</b> schicken. Er wird sofort gelesen, du bekommst eine Mitteilung, und die App musst du dafür nicht öffnen.</p>
+  </div>
+
+  <section class="card-section">
+    <h2><span class="step">1</span>Schlüssel erzeugen</h2>
+    {% if token %}
+    <p class="muted small">Wird nur jetzt angezeigt. Kopiere ihn gleich in den Kurzbefehl (Schritt 2). Er steht unter „Mehr“ als eigenes Gerät und lässt sich dort jederzeit abmelden.</p>
+    <div class="copyfield">
+      <label>Header-Wert für <code>Authorization</code></label>
+      <div><input readonly value="Bearer {{ token }}" id="sc-token" spellcheck="false"><button type="button" class="btn btn-primary btn-sm" data-copy="#sc-token"><svg><use href="#i-copy"/></svg>Kopieren</button></div>
+    </div>
+    {% else %}
+    <p class="muted small">Der Kurzbefehl meldet sich mit einem eigenen Schlüssel an, nicht mit deinem Passwort.</p>
+    <form method="post" action="/kurzbefehl"><button class="btn btn-primary" type="submit"><svg><use href="#i-plus"/></svg>Schlüssel erzeugen</button></form>
+    {% endif %}
+    <div class="copyfield">
+      <label>Adresse</label>
+      <div><input readonly value="{{ url }}" id="sc-url" spellcheck="false"><button type="button" class="btn btn-ghost btn-sm" data-copy="#sc-url"><svg><use href="#i-copy"/></svg>Kopieren</button></div>
+    </div>
+  </section>
+
+  <section class="card-section">
+    <h2><span class="step">2</span>Kurzbefehl anlegen</h2>
+    <ol class="howto steps">
+      <li>App <b>Kurzbefehle</b> öffnen → <b>+</b> oben rechts. Oben auf den Namen tippen → <b>Umbenennen</b> → „An Kassenbons“.</li>
+      <li>Unten auf <b>ⓘ</b> (Details) → <b>Im Share-Sheet anzeigen</b> einschalten → <b>Fertig</b>.<br>
+        Oben steht jetzt „Empfängt <b>Alle Typen</b> von Share-Sheet“: auf <b>Alle Typen</b> tippen → <b>Alle abwählen</b> → nur <b>PDFs</b> und <b>Dateien</b> wählen.</li>
+      <li>Aktion suchen und hinzufügen: <b>Mit jedem wiederholen</b> <small>(Repeat with Each)</small>. Sie sollte „…mit jedem Objekt in <b>Kurzbefehleingabe</b>“ zeigen, sonst darauf tippen und Kurzbefehleingabe wählen.</li>
+      <li>Innerhalb der Wiederholung: <b>Inhalt von URL abrufen</b> <small>(Get Contents of URL)</small>.
+        <ul>
+          <li>URL: die <b>Adresse</b> von oben einfügen</li>
+          <li>Auf den Pfeil <b>›</b> tippen → Methode <b>POST</b></li>
+          <li><b>Header</b> → <b>Neuen Header hinzufügen</b>: Schlüssel <code>Authorization</code>, Wert: den <b>Header-Wert</b> von oben einfügen (beginnt mit „Bearer “)</li>
+          <li>Hauptteil anfordern: <b>Formular</b> → <b>Neues Feld hinzufügen</b> → <b>Datei</b>: Schlüssel <code>file</code>, Wert: Variable <b>Wiederholungsobjekt</b></li>
+        </ul>
+      </li>
+      <li>Darunter, noch innerhalb der Wiederholung: <b>Mitteilung anzeigen</b> <small>(Show Notification)</small>, Text: Variable <b>Inhalt von URL</b>.</li>
+      <li><b>Fertig</b>. Beim ersten Mal fragt iOS, ob der Kurzbefehl deinen Server erreichen darf → <b>Immer erlauben</b>.</li>
+    </ol>
+  </section>
+
+  <section class="card-section">
+    <h2><span class="step">3</span>Benutzen</h2>
+    <p class="muted small">In der REWE-App den eBon öffnen → <b>Teilen</b> → in der App-Reihe ganz unten <b>An Kassenbons</b>. Die Mitteilung sieht etwa so aus:</p>
+    <p class="sample">✓ REWE · 14.12.2026 · 19,87 € · 11 Artikel · 2 zum Zuordnen</p>
+    <p class="muted small">Der Kurzbefehl funktioniert nur, wenn das iPhone den Server erreicht, also zu Hause im WLAN oder per VPN. Mehrere PDFs auf einmal gehen auch (z. B. in Dateien auswählen → Teilen).</p>
+  </section>
+</div>
+{% endblock %}

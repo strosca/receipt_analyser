@@ -6,11 +6,11 @@ from datetime import date
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from . import analytics, categorizer
 from . import categories as C
-from .auth import check_password, create_device, forget_device
+from .auth import SHORTCUT_PREFIX, check_password, create_device, create_shortcut_token, forget_device
 from .db import STATUS_LABELS, get_db
 from .storage import UploadError, process, receipt_file_path, reprocess_all, save_upload
 from .templating import templates
@@ -151,6 +151,35 @@ async def upload(file: UploadFile):
         "merchant": C.merchant_group(saved.merchant) if saved.merchant else None, "total": saved.total,
         "date": saved.date, "message": saved.message,
     }
+
+
+@router.post("/api/upload", response_class=PlainTextResponse)
+async def upload_shortcut(file: UploadFile):
+    """Upload vom iOS-Kurzbefehl. Antwortet mit einer Zeile Text für die Mitteilung auf dem iPhone."""
+    try:
+        saved = save_upload(file.file, file.filename)
+    except UploadError as exc:
+        return PlainTextResponse(f"✗ {exc}", status_code=400)
+    with get_db() as db:
+        n_items, n_open = db.execute(
+            "SELECT COUNT(*), SUM(category IS NULL) FROM items WHERE receipt_id = ?", (saved.receipt_id,)
+        ).fetchone()
+    from .templating import datum, euro
+    what = " · ".join(x for x in [
+        C.merchant_group(saved.merchant) if saved.merchant else None,
+        datum(saved.date) if saved.date else None,
+        euro(saved.total) if saved.total is not None else None,
+    ] if x)
+    if saved.duplicate:
+        return f"Schon vorhanden: {what}"
+    if saved.status == "fehler":
+        return PlainTextResponse(f"✗ Nicht lesbar: {saved.message or file.filename}", status_code=422)
+    line = f"✓ {what} · {n_items} Artikel"
+    if n_open:
+        line += f" · {n_open} zum Zuordnen"
+    if saved.status == "pruefen":
+        line = f"⚠ {what} – bitte prüfen: {saved.message}"
+    return line
 
 
 @router.get("/bons/{receipt_id}/datei")
@@ -318,7 +347,23 @@ async def more_page(request: Request, info: str | None = None):
         }
     return render(request, "more.html", {
         "active": "mehr", "devices": devices, "me": request.state.device["id"], "stats": stats, "info": info,
+        "shortcut_prefix": SHORTCUT_PREFIX,
     })
+
+
+@router.get("/kurzbefehl", response_class=HTMLResponse)
+async def shortcut_page(request: Request):
+    return render(request, "shortcut.html", {"active": "mehr", "token": None, "url": _upload_url(request)})
+
+
+@router.post("/kurzbefehl", response_class=HTMLResponse)
+async def shortcut_create(request: Request):
+    token = create_shortcut_token(request)
+    return render(request, "shortcut.html", {"active": "mehr", "token": token, "url": _upload_url(request)})
+
+
+def _upload_url(request: Request) -> str:
+    return str(request.base_url).rstrip("/") + "/api/upload"
 
 
 @router.post("/geraete/{device_id}/abmelden")

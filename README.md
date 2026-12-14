@@ -16,6 +16,14 @@ Keine KI, keine Texterkennung: Ein eBon-PDF enthält den Text exakt, er wird in 
 3. **Prüfen**: Ergeben die Positionen nicht exakt die SUMME, passt die Steuertabelle nicht, oder gibt es den
    gleichen Einkauf schon, bekommt der Bon den Hinweis **„Prüfen“**.
 
+### Per Teilen-Menü (iOS-Kurzbefehl)
+
+eBon in der REWE-App teilen → **An Kassenbons** → fertig, mit Mitteilung „✓ REWE · 14.12.2026 · 19,87 € · 11 Artikel“.
+Einrichten unter **Mehr → Kurzbefehl fürs Teilen-Menü**: Dort wird ein eigener Schlüssel erzeugt und Schritt für
+Schritt erklärt, welche Aktionen in der Kurzbefehle-App anzulegen sind. Der Kurzbefehl schickt das PDF per
+`POST /api/upload` mit `Authorization: Bearer <Schlüssel>`. Der Schlüssel gilt nur fürs Hochladen und steht unter
+„Mehr“ als eigenes Gerät (dort abmeldbar).
+
 ## Kategorien – die eigentliche Schwierigkeit
 
 Bon-Texte sind Kürzel: `FLEISCHS.KRAEU`, `LAMIAGRANDEMARGH`, `9 WEIZEN BROETCH`. Eingeordnet wird so:

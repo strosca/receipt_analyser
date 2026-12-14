@@ -59,3 +59,41 @@ def test_device_names():
     assert device_name(iphone) == "iPhone · Home-Bildschirm"
     assert device_name(iphone.replace("Mobile/", "Version/18.0 Mobile/") + " Safari/604.1") == "iPhone · Safari"
     assert device_name("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36") == "Windows · Chrome"
+
+
+def test_shortcut_token_uploads_with_bearer_only():
+    import re
+    from .helpers import PDF_DEC
+    c = logged_in_client()
+    assert "Schlüssel erzeugen" in c.get("/kurzbefehl").text
+    page = c.post("/kurzbefehl").text
+    token = re.search(r'value="Bearer ([^"]+)"', page).group(1)
+    assert "http://testserver/api/upload" in page
+
+    phone = client()  # Kurzbefehl: kein Cookie, nur Header
+    with open(PDF_DEC, "rb") as f:
+        r = phone.post("/api/upload", files={"file": ("bon.pdf", f, "application/pdf")},
+                       headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and r.text.startswith("✓ REWE · 05.12.2026 · 11,71 €"), r.text
+    with open(PDF_DEC, "rb") as f:
+        r = phone.post("/api/upload", files={"file": ("bon.pdf", f, "application/pdf")},
+                       headers={"Authorization": f"Bearer {token}"})
+    assert r.text.startswith("Schon vorhanden")
+    r = phone.post("/api/upload", files={"file": ("x.txt", b"hallo", "text/plain")},
+                   headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 400 and "PDF" in r.text
+
+    # Schlüssel gilt nur fürs Hochladen, nicht für die Seiten
+    assert phone.get("/bons", headers={"Authorization": f"Bearer {token}"}, follow_redirects=False).status_code == 303
+    assert phone.post("/api/upload", files={"file": ("b.pdf", b"%PDF", "application/pdf")}).status_code == 401
+    assert phone.post("/api/upload", files={"file": ("b.pdf", b"%PDF", "application/pdf")},
+                      headers={"Authorization": f"Basic {token}"}).status_code == 401
+
+    # steht als Gerät in der Liste und lässt sich abmelden
+    with get_db() as db:
+        sid = db.execute("SELECT id FROM devices WHERE name LIKE 'Kurzbefehl%'").fetchone()[0]
+    assert "Kurzbefehl · Teilen-Menü" in c.get("/mehr").text
+    c.post(f"/geraete/{sid}/abmelden")
+    r = phone.post("/api/upload", files={"file": ("b.pdf", b"%PDF", "application/pdf")},
+                   headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401

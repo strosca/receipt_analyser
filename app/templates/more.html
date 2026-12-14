@@ -5,13 +5,22 @@
 <div class="page narrow">
   <div class="page-head"><h1>Mehr</h1></div>
 
+  <a class="link-card" href="/kurzbefehl">
+    <span class="row-icon accent"><svg><use href="#i-share"/></svg></span>
+    <span class="row-main">
+      <span class="row-title">Kurzbefehl fürs Teilen-Menü</span>
+      <span class="row-sub">eBon in der REWE-App teilen → landet direkt hier</span>
+    </span>
+    <svg class="chev"><use href="#i-chevron"/></svg>
+  </a>
+
   <section class="card-section">
     <h2>Angemeldete Geräte</h2>
     <p class="muted small">Jedes Gerät bleibt angemeldet, solange es mindestens einmal im Jahr benutzt wird. Ein Gerät hier abmelden = dort muss neu das Passwort eingegeben werden.</p>
     <ul class="device-list">
       {% for d in devices %}
       <li>
-        <span class="row-icon"><svg><use href="#i-device"/></svg></span>
+        <span class="row-icon"><svg><use href="#{{ 'i-share' if (d.name or '').startswith(shortcut_prefix) else 'i-device' }}"/></svg></span>
         <div>
           <strong>{{ d.name or 'Gerät' }}{% if d.id == me %} <span class="pill-ok">dieses Gerät</span>{% endif %}</strong>
           <small class="muted">angemeldet {{ d.created_at | datum }} · zuletzt {{ d.last_seen | datum }}{% if d.last_ip %} · {{ d.last_ip }}{% endif %}</small>
